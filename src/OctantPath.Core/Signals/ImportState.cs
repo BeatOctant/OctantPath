@@ -13,6 +13,9 @@ namespace OctantPath.Core.Signals
 
         [JsonProperty("importedAt")] public DateTime? ImportedAt { get; set; }
 
+        // 振り返りで数え始めた日時。振り返りはこれより前のプレイを数えない（前の記録は消さずに残す）
+        [JsonProperty("statsSince", NullValueHandling = NullValueHandling.Ignore)] public DateTime? StatsSince { get; set; }
+
         // ゲームを起動した日（ローカルの日付、yyyy-MM-dd）。お試しの期限を起動日で数えるため
         [JsonProperty("launchDays", ObjectCreationHandling = ObjectCreationHandling.Replace)] public List<string> LaunchDays { get; set; } = new List<string>();
 
@@ -33,6 +36,17 @@ namespace OctantPath.Core.Signals
                 readable = false;
                 return null;
             }
+        }
+
+        // まだ数え始めていなければ今にする。変えたら true
+        public bool StartStats(DateTime now)
+        {
+            if (StatsSince != null)
+            {
+                return false;
+            }
+            StatsSince = now;
+            return true;
         }
 
         public void Save(string directory)

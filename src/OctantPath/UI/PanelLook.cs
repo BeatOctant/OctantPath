@@ -162,6 +162,62 @@ namespace OctantPath.UI
             return made;
         }
 
+        // 角を 4 つとも丸めた枠だけの絵（中は透ける。白一色。9 分割で伸ばす）。stroke は枠の太さ（ピクセル、半径は CornerPixels）
+        private static readonly System.Collections.Generic.Dictionary<int, UnityEngine.Sprite> OutlineSprites = new System.Collections.Generic.Dictionary<int, UnityEngine.Sprite>();
+
+        private static UnityEngine.Sprite OutlineSprite(int stroke)
+        {
+            if (OutlineSprites.TryGetValue(stroke, out var made) && made != null)
+            {
+                return made;
+            }
+            var size = CornerPixels * 2;
+            var texture = new UnityEngine.Texture2D(size, size, UnityEngine.TextureFormat.RGBA32, false)
+            {
+                filterMode = UnityEngine.FilterMode.Bilinear,
+                wrapMode = UnityEngine.TextureWrapMode.Clamp,
+            };
+            float r = CornerPixels;
+            var pixels = new UnityEngine.Color32[size * size];
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    // どのピクセルも 4 隅のどれかの 4 分の 1 円の中にある。縁から内へ測った距離が stroke までを塗り、両側を 1 ピクセルでぼかす
+                    var cx = x < r ? r : size - r;
+                    var cy = y < r ? r : size - r;
+                    var dx = x + 0.5f - cx;
+                    var dy = y + 0.5f - cy;
+                    var inside = r - UnityEngine.Mathf.Sqrt(dx * dx + dy * dy);
+                    var alpha = UnityEngine.Mathf.Clamp01(inside + 0.5f) * UnityEngine.Mathf.Clamp01(stroke - inside + 0.5f);
+                    pixels[y * size + x] = new UnityEngine.Color32(255, 255, 255, (byte)UnityEngine.Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            made = UnityEngine.Sprite.Create(texture, new UnityEngine.Rect(0, 0, size, size), new UnityEngine.Vector2(0.5f, 0.5f), 100f, 0, UnityEngine.SpriteMeshType.FullRect, new UnityEngine.Vector4(r, r, r, r));
+            OutlineSprites[stroke] = made;
+            return made;
+        }
+
+        // 板に枠だけの絵を張る（中は透けて、後ろの地がそのまま見える）。radius は角の半径、stroke は枠の太さ（どちらも UI の単位）
+        public static void ShapeOutline(HMUI.ImageView plate, float radius, float stroke)
+        {
+            if (plate == null || radius <= 0f)
+            {
+                return;
+            }
+            var pixels = UnityEngine.Mathf.Clamp(UnityEngine.Mathf.RoundToInt(stroke / radius * CornerPixels), 1, CornerPixels);
+            plate.sprite = OutlineSprite(pixels);
+            plate.type = UnityEngine.UI.Image.Type.Sliced;
+            plate.fillCenter = true;
+            var pixelsPerUnit = plate.pixelsPerUnit;
+            if (pixelsPerUnit > 0f)
+            {
+                plate.pixelsPerUnitMultiplier = CornerPixels / (radius * pixelsPerUnit);
+            }
+        }
+
         // 板に角を選んで丸めた絵を張り、丸めた角の半径を radius（UI の単位）にする
         public static void ShapeCorners(HMUI.ImageView plate, float radius, bool topLeft, bool topRight, bool bottomLeft, bool bottomRight)
         {

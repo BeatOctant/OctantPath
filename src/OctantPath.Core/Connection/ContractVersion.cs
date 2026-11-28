@@ -6,7 +6,7 @@ namespace OctantPath.Core.Connection
     public readonly struct ContractVersion
     {
         // OctantPath が話す契約3（OctantPath to OctantCompass）の版
-        public static readonly ContractVersion Api = new ContractVersion(2, 0);
+        public static readonly ContractVersion Api = new ContractVersion(3, 0);
 
         public ContractVersion(int major, int minor)
         {

@@ -58,6 +58,10 @@ namespace OctantPath.Core.Recommendations
         [JsonProperty("aims")] public Dictionary<string, string> Aims { get; set; }
         [JsonProperty("replaced")] public List<Replacement> Replaced { get; set; }
         [JsonProperty("ignoredWeights")] public List<string> IgnoredWeights { get; set; }
+        // 送った params.filters のうち、一覧にない id か合わない値だったので使われなかった id。見せ方は画面を作るときに決める（2026-11-14）
+        [JsonProperty("ignoredFilters")] public List<string> IgnoredFilters { get; set; }
+        // 送った params.filters のうち、手札の値に置き換えられた id（今は何も見せない。2026-11-14）
+        [JsonProperty("overriddenFilters")] public List<string> OverriddenFilters { get; set; }
         [JsonProperty("candidates")] public List<Candidate> Candidates { get; set; } = new List<Candidate>();
     }
 

@@ -6,7 +6,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>OctantPath</AssemblyName>
     <RootNamespace>OctantPath</RootNamespace>
-    <Version>0.1.5</Version>
+    <Version>0.2.0</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>portable</DebugType>
@@ -28,7 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <GameReference Include="IPA.Loader;Main;DataModels;GameplayCore;BeatmapCore;Colors;HMUI;BeatSaber.ViewSystem;BGLib.AppFlow;BGLib.UnityExtension;Zenject;Zenject-usage;UnityEngine;UnityEngine.CoreModule;UnityEngine.UI;UnityEngine.AudioModule;UnityEngine.UnityWebRequestModule;UnityEngine.UnityWebRequestAudioModule;Newtonsoft.Json;System.Net.Http;System.IO.Compression;System.IO.Compression.FileSystem;Unity.TextMeshPro;BGLib.Polyglot" />
+    <GameReference Include="IPA.Loader;Main;HMLib;DataModels;GameplayCore;BeatmapCore;Colors;HMUI;BeatSaber.ViewSystem;BGLib.AppFlow;BGLib.UnityExtension;Zenject;Zenject-usage;UnityEngine;UnityEngine.CoreModule;UnityEngine.UI;UnityEngine.UIModule;UnityEngine.AudioModule;UnityEngine.UnityWebRequestModule;UnityEngine.UnityWebRequestAudioModule;Newtonsoft.Json;System.Net.Http;System.IO.Compression;System.IO.Compression.FileSystem;Unity.TextMeshPro;BGLib.Polyglot" />
     <Reference Include="@(GameReference)">
       <HintPath>$(ManagedDir)/%(Identity).dll</HintPath>
       <Private>false</Private>

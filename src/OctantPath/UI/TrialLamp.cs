@@ -25,9 +25,9 @@ namespace OctantPath.UI
         private const float ResultsGap = 1f;
 
 
-        // 押せる範囲は、曲の行の右端の幅 8 × 行の高さいっぱい（絵は小さいまま、その真ん中に出す）。枠や地は描かない
-        private const float PanelLampWidth = 8f;
-        private static readonly UnityEngine.Vector2 PanelLampSize = new UnityEngine.Vector2(PanelLampWidth, 0f);
+        // 押せる範囲は、ランプの列（曲と帯の 2 段分）から縁を 1 ずつ除いたところ。絵はその真ん中に、列の幅から縁を除いた大きさで出す（2026-11-22）。
+        // 枠は描かない（地は RecommendationTab が列に敷く）
+        private const float PanelLampInset = 1f;
 
         private readonly OwnershipLedger _ledger;
         private readonly Signals.SignalService _signals;
@@ -142,7 +142,49 @@ namespace OctantPath.UI
             Refresh();
         }
 
+        // 選んでいる曲のランプの状態（板の引き出しの見出しに文で出す）と、それを押したのと同じ切り替え
+        public TrialLampState PanelLampState => _detail.State;
+
+        public void TogglePanelLamp() => Toggle(_detail);
+
+        // ランプを文にしたもの: お試しは「お試し あと 8 日」のように数だけを橙に、残すものは「残す」を緑で。出さない曲は空（2026-11-22）
+        public static string Summary(TrialLampState state)
+        {
+            switch (state.Kind)
+            {
+                case TrialLampKind.Trial:
+                    var left = Math.Max(1, state.ExpiryLaunchDays - state.LaunchDays + 1);
+                    return Lang.T("lamp.trialLeft", new { days = $"<color=#{UnityEngine.ColorUtility.ToHtmlStringRGB(LampButton.TrialColor)}>{left}</color>" });
+                case TrialLampKind.Keeping:
+                    // 残すものは文ごと緑（右の列のランプと同じ色）
+                    return $"<color=#{UnityEngine.ColorUtility.ToHtmlStringRGB(LampButton.KeepColor)}>{Lang.T("lamp.keeping")}</color>";
+                default:
+                    return "";
+            }
+        }
+
+        public static string Hint(TrialLampState state) => LampButton.Hint(state);
+
+        // 曲選択の上の板のランプ（カレンダー）が出ているか。出ていないとき、板は曲と帯の間の線を右端まで伸ばす（2026-11-22）
+        public bool PanelLampShown => _detail.State.Kind != TrialLampKind.None;
+
+        // 板のランプを描き直した（出る・消えるが変わったかもしれない）
+        public event Action PanelLampChanged;
+
         private void Refresh()
+        {
+            RefreshLamps();
+            try
+            {
+                PanelLampChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warn($"[lamp] the panel could not follow the lamp: {ex.Message}");
+            }
+        }
+
+        private void RefreshLamps()
         {
             foreach (var lamp in new[] { _detail, _results })
             {
@@ -202,7 +244,7 @@ namespace OctantPath.UI
 
         private void Toggle(LampButton lamp)
         {
-            if (lamp.Hash == null || !lamp.State.CanToggle)
+            if (lamp.Hash == null || !lamp.State.CanToggle || !Plugin.RecordsWritable)
             {
                 return;
             }
@@ -218,22 +260,37 @@ namespace OctantPath.UI
             Refresh();
         }
 
-        // 浮かぶ板の曲の行に、選んでいる曲のランプを作る（RecommendationTab が板を作るとき）。parent の右端に、行の高さいっぱいの押せる範囲として置く
+        // 浮かぶ板のランプの列に、選んでいる曲のランプを作る（RecommendationTab が板を作るとき）。列いっぱい（縁を除く）の押せる範囲として置く
         public void CreatePanelLamp(UnityEngine.GameObject parent)
         {
             if (!_detail.ShouldTry())
             {
                 return;
             }
-            var rect = _detail.Create(parent, PanelLampSize, PanelLampWidth);
+            // 列の大きさは並びに書いた大きさ（preferred）で読む。並べる前の rect は仮の大きさで、それで数字の大きさを決めると、
+            // 数字だけがカレンダーより大きくなった（2026-11-22）
+            var layout = parent.GetComponent<UnityEngine.UI.LayoutElement>();
+            var column = ((UnityEngine.RectTransform)parent.transform).rect.size;
+            var width = layout != null && layout.preferredWidth > 0f ? layout.preferredWidth : column.x;
+            var height = layout != null && layout.preferredHeight > 0f ? layout.preferredHeight : column.y;
+            var side = UnityEngine.Mathf.Min(width, height) - 2f * PanelLampInset;
+            Plugin.Log.Debug($"[lamp] panel lamp column {width} x {height}, picture {side}");
+            if (side <= 0f)
+            {
+                Plugin.Log.Warn($"[lamp] the lamp column has no room ({width} x {height})");
+                return;
+            }
+            // 列の左下に決まった大きさで置く。引き出しを開くときに列が左から細くなると、ランプは右へ滑って列の外へ出る
+            var rect = _detail.Create(parent, new UnityEngine.Vector2(width - 2f * PanelLampInset, height - 2f * PanelLampInset), side);
             if (rect == null)
             {
                 return;
             }
-            rect.anchorMin = new UnityEngine.Vector2(1f, 0f);
-            rect.anchorMax = new UnityEngine.Vector2(1f, 1f);
-            rect.pivot = new UnityEngine.Vector2(1f, 0.5f);
-            rect.anchoredPosition = UnityEngine.Vector2.zero;
+            // 支点（pivot）は真ん中に置く。縦横比を保つ絵は支点の側へ寄せて描かれるので、支点を下端にすると絵だけが下に寄り、
+            // 真ん中に置く数字とずれる
+            rect.anchorMin = rect.anchorMax = UnityEngine.Vector2.zero;
+            rect.pivot = new UnityEngine.Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = new UnityEngine.Vector2(PanelLampInset, PanelLampInset) + rect.sizeDelta / 2f;
             _detail.Hash = SelectedHash();
             Refresh();
             Plugin.Log.Debug("[lamp] added to the floating panel");
@@ -272,8 +329,8 @@ namespace OctantPath.UI
     internal sealed class LampButton
     {
         private static readonly UnityEngine.Vector2 Size = new UnityEngine.Vector2(7f, 7f);
-        private static readonly UnityEngine.Color TrialColor = new UnityEngine.Color(1f, 0.72f, 0.25f, 1f);
-        private static readonly UnityEngine.Color KeepColor = new UnityEngine.Color(0.5f, 1f, 0.6f, 1f);
+        internal static readonly UnityEngine.Color TrialColor = new UnityEngine.Color(1f, 0.72f, 0.25f, 1f);
+        internal static readonly UnityEngine.Color KeepColor = new UnityEngine.Color(0.5f, 1f, 0.6f, 1f);
 
         // 絵の PNG は、四角の真ん中 0.76 に描いてある（Icons/draw.py の LampScale）。リングを除いた枠の内側（512 四方で y 124〜436）の真ん中は、絵の真ん中より絵の高さの 0.047 下。
         // 数字は、数字の高さ（cap height）の真ん中をそこに合わせる（文字を枠に入れるときのふつうの合わせ方）。下へ寄せると低く見えた。
@@ -412,7 +469,7 @@ namespace OctantPath.UI
             }
         }
 
-        private static string Hint(TrialLampState state) =>
+        internal static string Hint(TrialLampState state) =>
             state.Kind == TrialLampKind.Trial
                 ? Lang.T("lamp.trialHint", new { days = state.LaunchDays, expiry = state.ExpiryLaunchDays })
                 : Lang.T("lamp.keepUserHint");

@@ -1,16 +1,18 @@
 <bg xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://raw.githubusercontent.com/monkeymanboy/BSML-Docs/gh-pages/BSMLSchema.xsd'>
-  <!-- 曲選択の画面の上に浮かぶ一枚の板（74 x 22.4、並びの一覧を出すときは 120 x 60.2）。板の背景は出さず、マスを詰めて板の形を作る。
-       旧い板の「一枚もので、選んでいる曲が見える」形を、11-03 のタブの見た目のまま戻した（2026-11-08。Discord の利用者の声から）。
-       上の段: 保存｜自動で次へ｜上限｜ピン（あまり押さないのでアイコンだけ、ピンは小さく）。
-       真ん中: 選んでいる曲の行（左端に青い縦線）。行ごと押すと種類の小窓が出る。右端はお試しのランプ（TrialLamp が置く）。
-       下の段: 推薦の近道（手札 3 つ。設定で選ぶ。名前 ⌄）。移動中・知らせ・つながらないときは、同じ高さのまま文の 1 マスに替わる。
+  <!-- 曲選択の画面の上に浮かぶ一枚の板（74 x 25.2、並びの一覧を出すときは 120 x 63。絞り込みの引き出しを開くと、その分だけ上へ伸びる）。板の背景は出さず、マスを詰めて板の形を作る。
+       見上げて押すので、よく使うものほど下に置く（2026-11-22）。下から:
+       近道（手札 3 つ）/ 起点の曲と絞り込みの帯（1 枚の地。下の 1 行が適用中の絞り込みの文）/ 上の段。
+       お試しのランプは、曲と帯の 1 枚の右端の列に、2 段分の高さで置く（TrialLamp が置く）。
+       上の段は 1 本の帯のまま、左に推薦を助けるもの（保存・自動で次へ）、右に MOD そのもの（振り返り・ピン）を寄せる。
+       移動中・知らせ・つながらないときは、近道が同じ高さのまま文の 1 マスに替わる。
        曲の詳細には何も重ねない。ほかの MOD で曲の詳細の形が変わると、隠れたり重なったりしたので（2026-11-08）。
        どの文も 1 行に固定し、はみ出す分は … で切る。マスの色は RecommendationTab.cs の PaintTiles -->
   <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter' spacing='0.6' pad='0'>
-    <!-- 上の段: アイコンだけのマス（2026-11-09）。マスは 7.4 x 5 が 3 つ（左寄せ）、地だけの 44.1、ピンの 7.4、隙間なし（幅を足して 73.7。高さ 6 で幅いっぱいに散らすと間延びして見えた。2026-11-10）。
-         名前は手を当てたときの説明で出す。切り替え（自動で次へ・上限・ピン）は入でも切でも同じ絵で、入のときだけ青く灯り、下端に点が付く
+    <!-- 上の段: アイコンだけのマス 7.4 x 5（2026-11-09）。名前は手を当てたときの説明で出す。
+         切り替え（自動で次へ・ピン）は入でも切でも同じ絵で、入のときだけ青く灯り、下端に点が付く
          （絵を入れ替えると、今の状態か押したときの動きか分かりにくかった）。点の位置は RecommendationTab.cs の PlaceDot（BSML の余白は整数しか書けない）。
-         押せる範囲はマス全体（絵の PNG のまわりを空けてある） -->
+         押せる範囲はマス全体（絵の PNG のまわりを空けてある）。絞り込みの札は置かない（帯へ移した。2026-11-22）。
+         間は押せない地だけのマスで、帯を切らずにつなぐ（間を空けると板が切れて見えた。2026-11-22） -->
     <horizontal spacing='0' preferred-width='73.7' preferred-height='5' child-expand-width='false' child-align='MiddleCenter'>
       <!-- 保存: フロッピー。押すとすぐ実行（今の並びをプレイリストに残す）。同じ組み合わせが保存済みなら緑で、押せない -->
       <stack preferred-width='7.4' preferred-height='5' flexible-width='0'>
@@ -23,15 +25,14 @@
         <clickable-image id='auto-next-icon' src='OctantPath.Icons.auto-next.png' on-click='auto-next-click' preserve-aspect='true' hover-hint='~auto-next-hint'/>
         <image id='auto-next-dot' src='OctantPath.Icons.dot.png' preserve-aspect='true'/>
       </stack>
-      <!-- 難しさの上限（settings の difficultyCeiling）。絵は山。下見の小窓の下の列でも切り替えられる -->
-      <stack preferred-width='7.4' preferred-height='5' flexible-width='0'>
-        <image id='ceiling-plate' src='#RoundRect10'/>
-        <clickable-image id='ceiling-icon' src='OctantPath.Icons.ceiling.png' on-click='ceiling-click' preserve-aspect='true' hover-hint='~ceiling-hint'/>
-        <image id='ceiling-dot' src='OctantPath.Icons.dot.png' preserve-aspect='true'/>
-      </stack>
-      <!-- 3 つは左に寄せ、ピンは右端。間は押せない地だけのマス（4 つが板の幅いっぱいに散ると間延びして見えた。2026-11-10） -->
+      <!-- 左の 2 つと右の 2 つの間の地だけのマス（73.7 - 7.4 x 4） -->
       <stack preferred-width='44.1' preferred-height='5' flexible-width='0'>
         <image id='top-gap-plate' src='#RoundRect10'/>
+      </stack>
+      <!-- 振り返り: 押すと OctantPath の画面（中央に振り返り、左に接続）が開く。戻ると曲選択に戻る -->
+      <stack preferred-width='7.4' preferred-height='5' flexible-width='0'>
+        <image id='review-plate' src='#RoundRect10'/>
+        <clickable-image id='review-icon' src='OctantPath.Icons.review.png' on-click='review-click' preserve-aspect='true' hover-hint='~review-hint'/>
       </stack>
       <!-- 固定と移動の切り替え。移動中だけ灯る -->
       <stack preferred-width='7.4' preferred-height='5' flexible-width='0'>
@@ -40,16 +41,41 @@
         <image id='pin-dot' src='OctantPath.Icons.dot.png' preserve-aspect='true'/>
       </stack>
     </horizontal>
-    <!-- 真ん中: 選んでいる曲（曲名、作者 [譜面作者] 難易度の 2 行）とお試しのランプ -->
-    <stack id='song-row' preferred-width='73.7' preferred-height='10.2' flexible-width='0'>
+    <!-- 真ん中: 起点の曲と絞り込みの帯を 1 枚の地（song-plate）にまとめる（2026-11-22）。地は RecommendationTab.cs がこの並びいっぱいに敷き、
+         左から右へのグラデーションをランプの列までつなぐ。左に曲（2 行）と帯（1 行）を上下に、右にお試しのランプの列（2 段分の高さ 13） -->
+    <horizontal id='middle-row' spacing='0' preferred-width='73.7' preferred-height='13' child-expand-width='false' child-align='MiddleCenter'>
       <image id='song-plate' src='#RoundRect10'/>
-      <!-- 文は行いっぱいに広げ、右の余白（ランプの分）は RecommendationTab.cs で TMP の margin として空ける。
-           横の並び（horizontal）に入れると文の幅が文字の長さで決まり、ランプが行の途中に来た（2026-11-08） -->
-      <clickable-text id='song-label' text='~song-text' on-click='song-click' font-size='3' align='Left' word-wrapping='false' overflow-mode='Ellipsis'
-                      hover-hint='~song-hint'/>
-    </stack>
-    <!-- 下の段: 推薦の近道 3 つ（マスは 24.57 x 6、隙間なし。区切りの線も置かない）。名前の右に下向きの山形（押すと下に推薦の板が開く。2026-11-09）。
-         山形は RecommendationTab.cs で名前の長さに合わせて置く。押すと、選んでいる曲を起点に、その手札で下見を出す -->
+      <vertical id='middle-left' spacing='0' preferred-width='62.7' preferred-height='13' child-control-height='true' child-expand-height='false' pad='0'>
+        <!-- 引き出し（帯を押すと開く。2026-11-22）: 開いている間は曲の行とランプの列を隠し、ここが帯の上に出る（板は下端を保ったまま上へ伸びる）。
+             見出し（起点の曲名・お試しの残り・既定に戻す）と、絞り込みの行（RecommendationTab.cs の FilterDrawer が一覧から作る）。幅は板いっぱいの 73.7 -->
+        <vertical id='drawer' spacing='0.6' preferred-width='73.7' child-control-height='true' child-expand-height='false' child-align='UpperLeft' pad-left='3' pad-right='2' pad-top='1' pad-bottom='1'>
+          <!-- 見出し: 左に起点の曲名（曲の行の曲名と同じ大きさと位置。「絞り込み」の題は置かない）、右端に「既定に戻す」（指し棒を当てたときだけ枠）、その左にお試しの残り。置き場所は RecommendationTab.cs の PlaceDrawerHead（手で置く） -->
+          <stack id='drawer-head' preferred-width='68.7' preferred-height='4.5' flexible-width='0'>
+            <text id='drawer-seed-label' text='~drawer-seed' font-size='3' align='Left' word-wrapping='false' overflow-mode='Ellipsis'/>
+            <image id='reset-plate' src='#RoundRect10'/>
+            <clickable-text id='drawer-lamp-label' text='~drawer-lamp-text' on-click='drawer-lamp-click' font-size='2.25' align='Right' word-wrapping='false' hover-hint='-'/>
+            <clickable-text id='reset-label' text='{{drawer.reset}}' on-click='drawer-reset' font-size='2' align='Center' word-wrapping='false' overflow-mode='Ellipsis' hover-hint='{{drawer.resetHint}}'/>
+          </stack>
+          <vertical id='drawer-rows' spacing='0.6' preferred-width='68.7' child-control-height='true' child-expand-height='false' child-align='UpperLeft' pad='0'/>
+        </vertical>
+        <!-- 起点の曲（曲名、作者 [譜面作者] 難易度の 2 行）。行ごと押すと種類の小窓が出る -->
+        <stack id='song-row' preferred-width='62.7' preferred-height='8' flexible-width='0'>
+          <!-- 文は行いっぱいに広げ、左右の余白は RecommendationTab.cs で TMP の margin として空ける。
+               横の並び（horizontal）に入れると文の幅が文字の長さで決まった（2026-11-08） -->
+          <clickable-text id='song-label' text='~song-text' on-click='song-click' font-size='3' align='Left' word-wrapping='false' overflow-mode='Ellipsis'
+                          hover-hint='~song-hint'/>
+        </stack>
+        <!-- 絞り込みの帯: 適用中の絞り込みを文字で常に出す（どれも絞っていなければ「絞り込みなし」）。文字は曲の 2 行目と同じ大きさと灰色で控えめに。左端の青い線は曲の行からここまで続ける。曲との境に細い線（RecommendationTab.cs）。
+             帯ごと押すと引き出しが開き、もう一度押すと閉じる。右端の山形は流れを切るので置かない（2026-11-22） -->
+        <stack id='strip-row' preferred-width='62.7' preferred-height='5' flexible-width='0'>
+          <clickable-text id='strip-label' text='~strip-text' on-click='strip-click' font-size='2.25' align='Left' word-wrapping='false' overflow-mode='Ellipsis' hover-hint='~strip-hint'/>
+        </stack>
+      </vertical>
+      <!-- お試しのランプの列。ランプは TrialLamp がこの中に置く。お試しでも残したものでもない曲では列ごと消し、曲の行と帯を板いっぱいに広げる（RecommendationTab.cs の FitDrawer） -->
+      <stack id='lamp-column' preferred-width='11' preferred-height='13' flexible-width='0'/>
+    </horizontal>
+    <!-- 下の段: 推薦の近道 3 つ（マスは 24.57 x 6、隙間なし。区切りの線も置かない）。名前の右に下向きの山形（押すと下に推薦の板が開く。2026-11-09）。山形は RecommendationTab.cs で名前の長さに合わせて置く。
+         押すと、選んでいる曲を起点に、その手札で下見を出す -->
     <horizontal active='~shortcuts-visible' spacing='0' preferred-width='73.7' preferred-height='6' child-expand-width='false' child-align='MiddleCenter'>
       <stack preferred-width='24.57' preferred-height='6' flexible-width='0'>
         <image id='shortcut-0-plate' src='#RoundRect10'/>
@@ -68,7 +94,7 @@
       </stack>
     </horizontal>
     <!-- 下の段（近道の代わり）: 移動中は「最初の位置に戻す」、知らせ、つながらないときはその状態。押すと、知らせを消して接続を確かめ直す。
-         ペアリングは設定の「OctantCompass との接続」で行う -->
+         接続できない・ペアリングしていないことが出ているときは、押すと接続の画面（左のメニューの OctantPath と同じ）を開く -->
     <stack active='~status-visible' preferred-width='73.7' preferred-height='6' flexible-width='0'>
       <image id='status-plate' src='#RoundRect10'/>
       <clickable-text text='~status-text' on-click='status-click' hover-hint='~status-hint' font-size='2.6' align='Center' word-wrapping='false' overflow-mode='Ellipsis'/>

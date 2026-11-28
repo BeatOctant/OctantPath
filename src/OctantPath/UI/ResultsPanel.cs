@@ -56,6 +56,7 @@ namespace OctantPath.UI
         private readonly Func<float> _scale;
         private readonly Func<double> _opacity;
         private readonly CoverCache _covers;
+        private readonly Maps.PlayCounts _playCounts;
         private readonly PreviewPlayer _preview;
         private BeatSaberMarkupLanguage.FloatingScreen.FloatingScreen _panel;
         private ResultsViewController _results;
@@ -99,10 +100,11 @@ namespace OctantPath.UI
         // 置き場所は曲選択の板と同じ: baseOf はその板の下の縁（まだなければ null で、そのときは結果画面のすぐ上）。
         // 板は結果画面のすぐ上に固定する。曲選択の板とは結びつけない（曲選択の板を小さくしたので、そろえる意味がなくなった。2026-11-03）
         // previewed は行を押して試聴を流したとき（並びを出すたびに 1 曲 1 回）、again は題を押したとき（別の曲に入れ替える）
-        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Func<float> scale, Func<double> opacity)
+        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Func<float> scale, Func<double> opacity)
         {
             _covers = covers;
             _preview = preview;
+            _playCounts = playCounts;
             _chosen = chosen;
             _previewed = previewed;
             _again = again;
@@ -376,7 +378,8 @@ namespace OctantPath.UI
                 return;
             }
             var actions = new DraftCell.Actions { Play = item => _chosen(item), PlayHint = "next.playHint" };
-            _cells = _items.Select(i => (object)new DraftCell(i, i == _chosenItem, false, true, State, _covers, actions)).ToList();
+            _playCounts.Refresh();
+            _cells = _items.Select(i => (object)new DraftCell(i, i == _chosenItem, false, true, State, _covers, actions, _playCounts.Of(i.Hash))).ToList();
             _list.Data = _cells;
             _list.TableView.ReloadData();
             _list.TableView.ClearSelection();

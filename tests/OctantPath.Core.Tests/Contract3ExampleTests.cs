@@ -13,7 +13,7 @@ namespace OctantPath.Core.Tests
         public void ReadsReadyHealth()
         {
             var health = JsonConvert.DeserializeObject<HealthResponse>(OctantSpecsExamples.Text("health.ready.json"));
-            Assert.Equal("2.0", health.ApiVersion);
+            Assert.Equal("3.1", health.ApiVersion);
             Assert.Equal(new[] { "clap_htsat_unfused@1" }, health.Db.Roles["music"]);
             Assert.Equal(HealthStatus.Ready, health.Status);
             Assert.True(health.Paired);
@@ -83,7 +83,7 @@ namespace OctantPath.Core.Tests
         public void ReadsTheHostVersionFromVersionMismatch()
         {
             var error = JsonConvert.DeserializeObject<ErrorBody>(OctantSpecsExamples.Text("error.version_mismatch.json")).Error;
-            Assert.Equal("2.0", error.ApiVersion);
+            Assert.Equal("3.1", error.ApiVersion);
         }
     }
 }

@@ -30,7 +30,12 @@
   "mixDraftCount": 5,
   "mixListOnPanel": false,
   "mixAutoAdvance": true,
-  "difficultyCeiling": true,
+  "filters": {
+    "player.known": "include",
+    "player.deleted": "exclude",
+    "player.downvoted": "exclude",
+    "player.outOfRange": "exclude"
+  },
   "shortcutPresets": ["song", "for_you", ""],
   "recentPresets": [],
   "recommendationPanelScale": 1.5,

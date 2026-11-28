@@ -26,10 +26,11 @@ namespace OctantPath.Maps
         private readonly GameScenesManager _gameScenesManager;
         private readonly Signals.SignalService _signals;
         private readonly SettingsHolder _settings;
+        private readonly Core.Stats.MapperLog _mappers;
         private readonly SemaphoreSlim _one = new SemaphoreSlim(1, 1);
         private readonly HashSet<string> _inFlight = new HashSet<string>();
 
-        public DownloadService(MapInstaller installer, OctantPathFolders folders, OwnershipLedger ledger, PlaylistSync playlist, GameScenesManager gameScenesManager, Signals.SignalService signals, SettingsHolder settings)
+        public DownloadService(MapInstaller installer, OctantPathFolders folders, OwnershipLedger ledger, PlaylistSync playlist, GameScenesManager gameScenesManager, Signals.SignalService signals, SettingsHolder settings, Core.Stats.MapperLog mappers)
         {
             _installer = installer;
             _folders = folders;
@@ -39,6 +40,7 @@ namespace OctantPath.Maps
             _gameScenesManager = gameScenesManager;
             _signals = signals;
             _settings = settings;
+            _mappers = mappers;
         }
 
         public event Action Changed;
@@ -64,12 +66,14 @@ namespace OctantPath.Maps
 
         // まとめて取る。取るのは同時数と 1 秒あたりの開始数の上限の中。ほかの取得の途中なら、終わるのを待つ。
         // refreshNow が真なら、最後に SongCore を 1 回読み直して確かめる。偽なら置くところまで（確かめるのは次の読み込み）。
-        // プレイ中なら null
+        // プレイ中なら null。
+        // frameId が null なら枠に入れない（推薦から取ったのではない曲。推薦の記録（recommendation の signal）も残さない）
         // progress は 1 曲終わるごとに（終わった数, 全体の数）で呼ぶ（メインスレッドで）。
         // received は BeatSaver から受け取った割合（曲, 0〜1）で呼ぶ（呼ぶスレッドは決まっていない）
         public async Task<List<InstallOutcome>> InstallManyAsync(IReadOnlyList<RecommendationItem> items, string frameId, bool refreshNow, CancellationToken cancellationToken, Action<int, int> progress = null, Action<RecommendationItem, double> received = null)
         {
-            if (_gameScenesManager.InGameplay())
+            // ほかのゲームが記録を書いている起動では取らない（取ったマップを台帳に書けない）
+            if (_gameScenesManager.InGameplay() || !Plugin.RecordsWritable)
             {
                 return null;
             }
@@ -181,10 +185,11 @@ namespace OctantPath.Maps
                     Hash = item.Hash,
                     MapKey = item.Map?.Key,
                     Folder = Path.GetFileName(installed.Path),
-                    Frame = Frame(item, frameId, DateTime.UtcNow),
+                    Frame = frameId == null ? null : Frame(item, frameId, DateTime.UtcNow),
                     PlacedAt = DateTime.UtcNow,
                 });
                 Plugin.Log.Info($"[download] placed {item.Hash} at {installed.Path}");
+                RecordMappers(item);
                 return outcome;
             }
             catch (Exception ex) when (!(ex is OperationCanceledException))
@@ -195,9 +200,26 @@ namespace OctantPath.Maps
             }
         }
 
+        // 振り返りのために、取得したときの BeatSaver の応答の作者を残す。書けなくても取得は止めない
+        private void RecordMappers(RecommendationItem item)
+        {
+            try
+            {
+                _mappers.Add(Core.Stats.MapperRecord.FromBeatSaver(item.Hash, item.Map, DateTime.UtcNow));
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warn($"[download] {Core.Stats.MapperLog.FileName} could not be written: {ex.Message}");
+            }
+        }
+
         // 置いたものの読み込みを確かめ、確かめられたものだけ所有を記録する（OctantPath 法 2.5、3.1）
         private void HandleSongsLoaded(SongCore.Loader loader, System.Collections.Concurrent.ConcurrentDictionary<string, BeatmapLevel> levels)
         {
+            if (!Plugin.RecordsWritable)
+            {
+                return;
+            }
             try
             {
                 ConfirmPlaced();

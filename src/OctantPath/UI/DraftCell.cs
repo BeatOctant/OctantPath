@@ -18,12 +18,14 @@ namespace OctantPath.UI
         // 位置を直に決める（レイアウトに任せると曲名の欄の幅が 0 になった）。曲名の字体（Teko）は行の高さが大きく、
         // 欄の高さに収まらないと「…」に切られる（行を高くしても曲によって切られた）。なので文字の欄は行の外まで高く取り、
         // 見える位置は揃え（曲名は下揃え、作者は上揃え）と文字の大きさで、枠の上下から内側に収める。入れ替えと遊ぶは OctantPath の絵（Icons）。見つからないときだけ、日本語の字体にある記号を出す（✕ は □ になった）
+        // プレイ回数（PlayCounts）は、遊んだことのあるマップだけ、カバーの右下の角の近くに白い数を置き、黒い縁取りで白い絵の上でも読めるようにする（面を足して絵を隠さない）。
         // 左から: 試聴中の帯（縁から 0.5、幅 0.8）、帯の幅だけ空けてカバー（2.1 から 7）、2 空けて曲名と作者（11.1 から。左端をそろえる）。
         // 右から: 遊ぶ、入れ替え、外す（絵の中心の間は 10）。曲名と作者は外すの絵の 5 手前（右から 33.9）まで
         public const string Template = @"<bg>
   <image id='glow' anchor-min-x='0' anchor-max-x='1' anchor-min-y='0' anchor-max-y='1' size-delta-x='-1' size-delta-y='0' image-color='#4C9AFF26'/>
   <image id='playing-bar' anchor-min-x='0' anchor-max-x='0' anchor-min-y='0' anchor-max-y='1' pivot-x='0' anchor-pos-x='0.5' size-delta-x='0.8' size-delta-y='0' image-color='#4C9AFF'/>
   <image id='cover' anchor-min-x='0' anchor-max-x='0' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='0' anchor-pos-x='2.1' size-delta-x='7' size-delta-y='7' preserve-aspect='true'/>
+  <text id='plays-text' text='~plays' anchor-min-x='0' anchor-max-x='0' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' pivot-y='0' anchor-pos-x='8.6' anchor-pos-y='-3.85' size-delta-x='6' size-delta-y='2.8' font-size='2.4' align='Right' overflow-mode='Overflow' word-wrapping='false'/>
   <image id='add-icon' anchor-min-x='0' anchor-max-x='0' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='0' anchor-pos-x='3.1' size-delta-x='5' size-delta-y='5' preserve-aspect='true'/>
   <text id='title-text' text='~title' anchor-min-x='0' anchor-max-x='1' anchor-min-y='0.48' anchor-max-y='2' size-delta-x='-45' size-delta-y='0' anchor-pos-x='-11.4' font-size='3' align='BottomLeft' overflow-mode='Ellipsis' word-wrapping='false'/>
   <text id='subtitle-text' text='~subtitle' anchor-min-x='0' anchor-max-x='1' anchor-min-y='-1' anchor-max-y='0.44' size-delta-x='-45' size-delta-y='0' anchor-pos-x='-11.4' font-size='2.2' color='#BBBBBB' align='TopLeft' overflow-mode='Ellipsis' word-wrapping='false'/>
@@ -59,8 +61,10 @@ namespace OctantPath.UI
         private ImageView _addIcon;
 
         // canEdit: ✕ と ⇔ を押せるか。canPlay: ▶ を押せるか
-        public DraftCell(RecommendationItem item, bool playing, bool canEdit, bool canPlay, Func<RecommendationItem, string> state, CoverCache covers, Actions actions)
+        // plays: そのマップのプレイ回数（0 なら出さない）
+        public DraftCell(RecommendationItem item, bool playing, bool canEdit, bool canPlay, Func<RecommendationItem, string> state, CoverCache covers, Actions actions, int plays = 0)
         {
+            Plays = plays;
             Item = item;
             Playing = playing;
             CanEdit = canEdit;
@@ -110,6 +114,14 @@ namespace OctantPath.UI
                 _cover.sprite = sprite;
             }
         }
+
+        public int Plays { get; }
+
+        [UIValue("plays")]
+        public string PlaysText => Plays > 0 ? Plays.ToString() : "";
+
+        [UIComponent("plays-text")]
+        private TMPro.TextMeshProUGUI _playsText;
 
         [UIValue("title")]
         public string Title => IsAddRow ? Lang.T("draft.add") : Core.UI.DisplayText.Line(Item.Title);
@@ -177,7 +189,7 @@ namespace OctantPath.UI
                 _addIcon.gameObject.SetActive(plus != null);
             }
             // 文字の欄は行の外まで高く取っているので、押下を受けると上の行を押したのに下の行が選ばれる。押下は受けない
-            foreach (var graphic in new UnityEngine.UI.Graphic[] { _titleText, _subtitleText, _glow, _playingBar })
+            foreach (var graphic in new UnityEngine.UI.Graphic[] { _titleText, _subtitleText, _glow, _playingBar, _playsText })
             {
                 if (graphic != null)
                 {
@@ -192,6 +204,15 @@ namespace OctantPath.UI
                     fill.sprite = SquareSprite();
                     fill.type = UnityEngine.UI.Image.Type.Simple;
                     fill.gameObject.SetActive(Playing);
+                }
+            }
+            if (_playsText != null)
+            {
+                _playsText.fontStyle = TMPro.FontStyles.Bold;
+                _playsText.gameObject.SetActive(!IsAddRow && Plays > 0);
+                if (Plays > 0 && !IsAddRow)
+                {
+                    OutlinePlays();
                 }
             }
             ApplyLoading();
@@ -283,6 +304,38 @@ namespace OctantPath.UI
                 _square = UnityEngine.Sprite.Create(texture, new UnityEngine.Rect(0, 0, texture.width, texture.height), new UnityEngine.Vector2(0.5f, 0.5f));
             }
             return _square;
+        }
+
+        // 回数の数の縁取りの太さ（見た目で合わせた値）
+        private const float PlaysOutline = 0.15f;
+
+        // 黒い同じ数を 8 方向に少しずらして後ろに重ね、縁取りにする。
+        // 字体の素材（TextMeshPro の outlineWidth）での縁取りは、ゲームの字体の素材では出なかった
+        private const string OutlineName = "plays-outline";
+
+        private void OutlinePlays()
+        {
+            var source = _playsText.gameObject;
+            foreach (UnityEngine.Transform sibling in source.transform.parent)
+            {
+                if (sibling.name == OutlineName)
+                {
+                    UnityEngine.Object.Destroy(sibling.gameObject);
+                }
+            }
+            var index = source.transform.GetSiblingIndex();
+            for (var i = 0; i < 8; i++)
+            {
+                var angle = i * UnityEngine.Mathf.PI / 4f;
+                var copy = UnityEngine.Object.Instantiate(source, source.transform.parent, false);
+                copy.name = OutlineName;
+                copy.transform.SetSiblingIndex(index);
+                var text = copy.GetComponent<TMPro.TextMeshProUGUI>();
+                text.color = UnityEngine.Color.black;
+                text.raycastTarget = false;
+                var rect = text.rectTransform;
+                rect.anchoredPosition += new UnityEngine.Vector2(UnityEngine.Mathf.Cos(angle), UnityEngine.Mathf.Sin(angle)) * PlaysOutline;
+            }
         }
 
         private static UnityEngine.Material _roundEdge;

@@ -23,6 +23,11 @@ namespace OctantPath
         // BeatSaver の API・CDN への要求に付ける User-Agent（external.md: どの部品か分かるもの）。共有の HttpClient と試聴が使う
         internal static string UserAgent => $"OctantPath/{Version}";
 
+        private static Core.Signals.RecordLock _recordLock;
+
+        // この起動で記録（UserData/OctantPath の記録ファイルとお試しのマップ）を書けるか
+        internal static bool RecordsWritable => _recordLock != null;
+
         [Init]
         public void Init(IPALogger logger, Zenjector zenjector)
         {
@@ -35,8 +40,17 @@ namespace OctantPath
             UseLanguage(folders, settings);
             SongCore.Collections.AddSeparateSongFolder(LevelLookup.PackName, folders.Levels, FolderLevelPack.NewPack);
 
-            // 起動日を記録し、SongCore が曲を読む前にお試し中のマップを残すか消す（U2 は 2026-10-08 決定 で起動直後だけ）
-            RunJanitor(folders, settings);
+            // 記録を書けるのは 1 つのゲームだけ（RecordLock）。持てなければ、この起動では記録に書かない
+            _recordLock = Core.Signals.RecordLock.TryAcquire(folders.Root);
+            if (_recordLock == null)
+            {
+                Log.Warn("[records] another game is using UserData/OctantPath; this one writes no records");
+            }
+            else
+            {
+                // 起動日と振り返りの数え始めを記録し、SongCore が曲を読む前にお試し中のマップを残すか消す（U2 は 2026-10-08 決定 で起動直後だけ）
+                RunJanitor(folders, settings);
+            }
             zenjector.UseLogger(logger);
             zenjector.Install<OctantPathAppInstaller>(Location.App);
             zenjector.Install<OctantPathMenuInstaller>(Location.Menu);
@@ -100,9 +114,14 @@ namespace OctantPath
                 }
                 // 暦は固定する（タイの仏暦などで書くと、読むときの暦と年がずれて全部の起動日が「取った後」に数えられる）
                 var today = System.DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var changed = state.StartStats(System.DateTime.UtcNow);
                 if (!state.LaunchDays.Contains(today))
                 {
                     state.LaunchDays.Add(today);
+                    changed = true;
+                }
+                if (changed)
+                {
                     state.Save(folders.Root);
                 }
 

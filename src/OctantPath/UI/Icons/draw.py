@@ -165,6 +165,39 @@ im, d = canvas()
 ring(d, [(196, 100), (300, 300), (348, 236), (448, 412), (64, 412)])
 save_tile(im, "ceiling")
 
+# 遊んだマップ: 時計に左回りの矢印（前に遊んだマップへ戻る。絞り込み player.known を 外す → 混ぜる → だけ と切り替える札。2026-11-14）
+im, d = canvas()
+R, CX, CY = 168, 276, 256
+start = -136  # 左下から左回りに、左上まで（左に隙間を空け、そこに矢じりを置く）
+arc = [(CX + R * math.cos(math.radians(a)), CY - R * math.sin(math.radians(a))) for a in range(start, start + 290 + 1, 10)]
+stroke(d, arc)
+end = math.radians(start + 290)
+ex, ey = arc[-1]
+tx, ty = -math.sin(end), -math.cos(end)  # 進む向き
+nx, ny = -ty, tx
+tip = (ex + tx * 20, ey + ty * 20)
+stroke(d, [(tip[0] - tx * 72 + nx * 72, tip[1] - ty * 72 + ny * 72), tip, (tip[0] - tx * 72 - nx * 72, tip[1] - ty * 72 - ny * 72)])
+stroke(d, [(CX, CY - 96), (CX, CY), (CX + 70, CY + 56)])  # 針
+save_tile(im, "played")
+
+# mod: 大小 2 つの 4 つ角のきらめき（Chroma の光や Vivify の演出。絞り込み db.mods を 絞らない → 起点と同じ → 各 mod だけ と切り替える札。2026-11-17）
+def sparkle(cx, cy, r, waist=0.3):
+    pts = []
+    for k in range(8):
+        a = math.radians(-90 + 45 * k)
+        rr = r if k % 2 == 0 else r * waist
+        pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+    return pts
+im, d = canvas()
+ring(d, sparkle(220, 284, 188))
+ring(d, sparkle(392, 128, 84), W - 8)
+save_tile(im, "mods")
+
+# 絞り込み（汎用）: じょうご。MOD が絵を持たない絞り込みの札（一覧から作る札。2026-11-17）
+im, d = canvas()
+ring(d, [(80, 112), (432, 112), (292, 276), (292, 412), (220, 380), (220, 276)])
+save_tile(im, "filter")
+
 # お試しの曲: 輪の付いたカレンダー（起動した日で消える）。残り日数は、中に大きく文字で重ねる（RecommendationTab ではなく TrialLamp）。
 # 角は丸める（尖った角だと窓や箱に見えた）。上の帯は引かず、中を数字に空ける（2026-11-10）。数字を大きく見せるため、ランプの 2 つは板に対して大きめ
 LampScale = 0.76
@@ -181,6 +214,23 @@ im, d = canvas()
 d.ellipse([60, 60, 452, 452], outline=255, width=W)
 stroke(d, [(160, 262), (232, 334), (360, 190)], W + 4)
 save_tile(im, "kept", LampScale)
+
+# 振り返り: 左右の靴の跡。つま先は角を落とした折れ線で土踏まずのところで開け、かかとは角のある四角の輪。
+# 左を下、右を上にずらし、時計回りに傾けて歩いた跡に見せる（右の足は左右を反転）。押すと OctantPath の画面が開く。
+# 丸い輪でつま先とかかとを描くと遠目で感嘆符に見え、角がなくてほかの絵から浮いた
+def shoe(d, cx, cy, deg, k, mirror):
+    t = math.radians(deg)
+    m = -1 if mirror else 1
+    def at(x, y):
+        x, y = k * m * x, k * y
+        return (cx + x * math.cos(t) - y * math.sin(t), cy + x * math.sin(t) + y * math.cos(t))
+    stroke(d, [at(-34, 24), at(-56, -60), at(-48, -128), at(-14, -160), at(28, -156), at(56, -118), at(52, -40), at(34, 24)], W - 4)
+    heel = [at(-38, 66), at(38, 66), at(34, 150), at(-34, 150)]
+    ring(d, heel[::-1] if mirror else heel, W - 4)
+im, d = canvas()
+shoe(d, 150, 300, 26, 0.72, False)
+shoe(d, 372, 196, 38, 0.72, True)
+save_tile(im, "review")
 
 # 固定と移動の切り替え（上の段のマスいっぱいに張る版）
 save_tile(pin_im, "pin-tile")

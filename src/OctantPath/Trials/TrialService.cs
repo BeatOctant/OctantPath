@@ -85,6 +85,10 @@ namespace OctantPath.Trials
 
         private async Task FillAsync()
         {
+            if (!Plugin.RecordsWritable)
+            {
+                return;
+            }
             _running = true;
             try
             {
@@ -131,7 +135,7 @@ namespace OctantPath.Trials
                     Plugin.Log.Info($"[trial] filling frame {frame.Id}: {current}/{count}");
                     // 起点は送らない。値のない choice も送らない
                     var choices = frame.Choices?.Where(c => !string.IsNullOrEmpty(c.Value)).ToDictionary(c => c.Key, c => c.Value);
-                    var request = PresetRules.Request(preset, null, choices, need, settings.DifficultyCeiling);
+                    var request = PresetRules.Request(preset, null, choices, need, FilterRules.ToSend(settings.Filters, _connection.Presets?.Filters));
                     request.Exclude = Excluded(ledger);
                     total += await FillFrameAsync(frame.Id, need, request).ConfigureAwait(true);
                 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -276,6 +277,42 @@ namespace OctantPath.Core.Tests
         }
 
         [Fact]
+        public async Task WaitsAsLongAsRetryAfterSaysOn429()
+        {
+            var delays = new List<TimeSpan>();
+            var calls = 0;
+            var handler = new RetryAfterHandler(() => calls++ == 0 ? TimeSpan.FromSeconds(20) : (TimeSpan?)null, Map(A).ToString());
+            var client = new BeatSaverClient(new HttpClient(handler), () => new OctantPathSettings(), (d, _) => { delays.Add(d); return Task.CompletedTask; });
+            Assert.NotNull((await client.MapsByHashAsync(new[] { A }, CancellationToken.None))[A]);
+            Assert.Equal(2, calls);
+            Assert.Contains(TimeSpan.FromSeconds(20), delays);
+        }
+
+        [Fact]
+        public async Task StopsWhenRetryAfterIsLongerThanTheLimit()
+        {
+            var delays = new List<TimeSpan>();
+            var calls = 0;
+            var handler = new RetryAfterHandler(() => { calls++; return TimeSpan.FromSeconds(120); }, "");
+            var client = new BeatSaverClient(new HttpClient(handler), () => new OctantPathSettings(), (d, _) => { delays.Add(d); return Task.CompletedTask; });
+            await Assert.ThrowsAsync<BeatSaverException>(() => client.MapsByHashAsync(new[] { A }, CancellationToken.None));
+            Assert.Equal(1, calls);
+            Assert.DoesNotContain(delays, d => d >= TimeSpan.FromSeconds(2));
+        }
+
+        [Fact]
+        public async Task SendsNoLaterRequestBeforeRetryAfterEither()
+        {
+            var calls = 0;
+            var handler = new RetryAfterHandler(() => calls++ == 0 ? TimeSpan.FromSeconds(120) : (TimeSpan?)null, Map(A).ToString());
+            var client = new BeatSaverClient(new HttpClient(handler), () => new OctantPathSettings(), NoDelay);
+            await Assert.ThrowsAsync<BeatSaverException>(() => client.MapsByHashAsync(new[] { A }, CancellationToken.None));
+            // 別の問い合わせも、言われた時刻（上限より先）までは送らない
+            await Assert.ThrowsAsync<BeatSaverException>(() => client.MapsByHashAsync(new[] { B }, CancellationToken.None));
+            Assert.Equal(1, calls);
+        }
+
+        [Fact]
         public async Task WaitsAtLeastASecondBetweenRequestsEvenWhenTheSettingIsZero()
         {
             var delays = new List<TimeSpan>();
@@ -309,6 +346,31 @@ namespace OctantPath.Core.Tests
         };
 
         // 決まった応答を返す偽の BeatSaver（引数は要求のパス）
+        // 429 に Retry-After を付けて返す（null を返したら 200 で body を返す）
+        private sealed class RetryAfterHandler : HttpMessageHandler
+        {
+            private readonly Func<TimeSpan?> _retryAfter;
+            private readonly string _body;
+
+            public RetryAfterHandler(Func<TimeSpan?> retryAfter, string body)
+            {
+                _retryAfter = retryAfter;
+                _body = body;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                var after = _retryAfter();
+                if (after == null)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_body, Encoding.UTF8, "application/json") });
+                }
+                var response = new HttpResponseMessage((HttpStatusCode)429) { Content = new StringContent("") };
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(after.Value);
+                return Task.FromResult(response);
+            }
+        }
+
         internal sealed class Handler : HttpMessageHandler
         {
             private readonly Func<string, (HttpStatusCode, string)> _respond;

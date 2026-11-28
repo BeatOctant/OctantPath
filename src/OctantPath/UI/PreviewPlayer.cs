@@ -8,7 +8,7 @@ using Zenject;
 
 namespace OctantPath.UI
 {
-    // 推薦一覧で選んだ曲の試聴。BeatSaver の試聴の音源を取り、ゲームの試聴の仕組みで流す。
+    // 推薦一覧や振り返りで選んだ曲の試聴。入っている曲はその曲の音源、入っていない曲は BeatSaver の試聴の音源を取り、ゲームの試聴の仕組みで流す。
     // 取っている間は前の曲を流したままにする（止めると音が途切れる。2026-10-18）。取っている様子は Progress で画面に出す。
     // URL は BeatSaver の API の応答から来るが、取るのは https の beatsaver.com とその下からだけ（BeatSaverUrls）。
     // UnityWebRequest は受信の途中で止められないので、大きさは取り終えてから cdnMaxMegabytes と比べ、超えたものは使わない。
@@ -17,6 +17,7 @@ namespace OctantPath.UI
     internal sealed class PreviewPlayer
     {
         private readonly SongPreviewPlayer _songPreviewPlayer;
+        private readonly PerceivedLoudnessPerLevelModel _loudness;
         private readonly Installers.SettingsHolder _settings;
         private readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
         private readonly Dictionary<string, UnityWebRequest> _loading = new Dictionary<string, UnityWebRequest>();
@@ -38,10 +39,44 @@ namespace OctantPath.UI
         // 試聴の音源を取るのにかかった時間の目安（秒）。取り終えるたびに、これまでの値と混ぜて更新する（最初の値は推測）
         public float TypicalSeconds { get; private set; } = 1.5f;
 
-        public PreviewPlayer([InjectOptional] SongPreviewPlayer songPreviewPlayer, Installers.SettingsHolder settings)
+        public PreviewPlayer([InjectOptional] SongPreviewPlayer songPreviewPlayer, [InjectOptional] PerceivedLoudnessPerLevelModel loudness, Installers.SettingsHolder settings)
         {
             _songPreviewPlayer = songPreviewPlayer ?? Resources.FindObjectsOfTypeAll<SongPreviewPlayer>().FirstOrDefaultSafe();
+            _loudness = loudness;
             _settings = settings;
+        }
+
+        // 入っている曲の試聴。ゲームの曲選択と同じく、曲の試聴の区間を曲ごとの音量の補正つきで流し、流し終えたら音源を手放す
+        public async void PlayLevel(BeatmapLevel level)
+        {
+            if (_songPreviewPlayer == null || level?.previewMediaData == null)
+            {
+                return;
+            }
+            var wanted = "level:" + level.levelID;
+            _wanted = wanted;
+            AudioClip clip;
+            try
+            {
+                clip = await level.previewMediaData.GetPreviewAudioClip();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Debug($"preview {level.levelID}: {ex.Message}");
+                clip = null;
+            }
+            if (_wanted != wanted)
+            {
+                return;
+            }
+            if (clip == null)
+            {
+                Stop();
+                return;
+            }
+            _playing = wanted;
+            var volume = _loudness?.GetLoudnessCorrectionByLevelId(level.levelID) ?? PerceivedLoudnessPerLevelModel.kDefaultLoudness;
+            _songPreviewPlayer.CrossfadeTo(clip, volume, level.previewStartTime, level.previewDuration, () => level.previewMediaData.UnloadPreviewAudioClip());
         }
 
         public async void Play(string url)

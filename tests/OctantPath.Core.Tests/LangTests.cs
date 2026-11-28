@@ -48,6 +48,36 @@ namespace OctantPath.Core.Tests
             }
         }
 
+        // 言語ファイルに同じキーが 2 度ない（後のものが黙って勝ち、別の画面の文を書き換える。2026-11-19）
+        [Fact]
+        public void BundlesHaveNoDuplicateKeys()
+        {
+            var folder = Path.Combine(OctantSpecsExamples.RepositoryRoot(), "src", "OctantPath.Core", "Languages");
+            foreach (var file in Directory.GetFiles(folder, "*.json"))
+            {
+                var text = File.ReadAllText(file);
+                var ex = Record.Exception(() => JObject.Parse(text, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error }));
+                Assert.True(ex == null, $"{Path.GetFileName(file)}: {ex?.Message}");
+            }
+        }
+
+        // 絞り込みの札の説明は、項目の名前と値の語だけ（文にしない。2026-11-17）。mod などの値は、結果に残るものが分かるよう「だけ」（only）で書く
+        // （Include では「含める（絞らない）」とも読めた。2026-11-22）
+        [Fact]
+        public void NamesAFilterTilesStateInWords()
+        {
+            Lang.Use(Lang.Default, null);
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Label = "Mods" };
+            var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Label = "Played maps" };
+            Assert.Equal("Chroma only", FilterRules.Hint(mods, JObject.Parse("{\"only\": [\"Chroma\"]}")));
+            Assert.Equal("Same Mods as seed only", FilterRules.Hint(mods, JObject.Parse("{\"sameAsSeed\": true}")));
+            Assert.Equal("Mods All", FilterRules.Hint(mods, null));
+            Assert.Equal("No Mods", FilterRules.Hint(mods, JObject.Parse("{\"only\": []}")));
+            Assert.Equal("Played maps Exclude", FilterRules.Hint(known, "exclude"));
+            Assert.Equal("Played maps All", FilterRules.Hint(known, null));
+            Assert.Equal("Noodle only", FilterRules.Hint(mods, JObject.Parse("{\"only\": [\"Noodle Extensions\"]}")));
+        }
+
         [Fact]
         public void EveryKeyTheCodeUsesIsInEnglish()
         {
@@ -108,7 +138,7 @@ namespace OctantPath.Core.Tests
         {
             Lang.Use("ja", null);
             Assert.Equal("接続済", Lang.T("connection.ready"));
-            Assert.Equal("OctantCompass と OctantPath（1.2）の版が合いません", Lang.T("connection.apiMismatch", new { ours = "1.2" }));
+            Assert.Equal("OctantCompass が古いため、接続できません。更新してください", Lang.T("connection.apiMismatchUpdate", new { update = "OctantCompass" }));
             Assert.Equal("no.such.key", Lang.T("no.such.key"));
             Lang.Use("en", null);
             Assert.Equal("Connected", Lang.T("connection.ready"));

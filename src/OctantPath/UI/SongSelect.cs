@@ -40,6 +40,41 @@ namespace OctantPath.UI
             }
         }
 
+        // メインのメニューから、ソロの曲選択をその曲を選んだ状態で開く（カテゴリ「すべて」）
+        public static bool OpenFromMenu(string hash, string characteristic, string difficulty)
+        {
+            try
+            {
+                var level = SongCore.Loader.GetLevelByHash(hash);
+                var main = Resources.FindObjectsOfTypeAll<MainFlowCoordinator>().FirstOrDefault();
+                var solo = Resources.FindObjectsOfTypeAll<SoloFreePlayFlowCoordinator>().FirstOrDefault();
+                if (level == null || main == null || solo == null)
+                {
+                    Plugin.Log.Warn($"[songselect] cannot open from the menu: level={level != null} main={main != null} solo={solo != null}");
+                    return false;
+                }
+                if (solo.isActivated)
+                {
+                    return Select(hash, characteristic, difficulty, null);
+                }
+                solo.Setup(new LevelSelectionFlowCoordinator.State(AllSongs, SongCore.Loader.CustomLevelsPack, KeyOf(level, characteristic, difficulty), level));
+                main.PresentFlowCoordinator(solo, null, HMUI.ViewController.AnimationDirection.Horizontal);
+                Plugin.Log.Info($"[songselect] opened song select on {level.levelID}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.Warn($"[songselect] {hash}: {ex}");
+                return false;
+            }
+        }
+
+        private static BeatmapKey KeyOf(BeatmapLevel level, string characteristic, string difficulty)
+        {
+            var key = level.GetBeatmapKeys().FirstOrDefault(k => LevelLookup.IsChart(k, characteristic, difficulty));
+            return key.beatmapCharacteristic == null ? level.GetBeatmapKeys().First() : key;
+        }
+
         // 今の一覧にあるときだけ選ぶ（開き直さない）
         public static bool SelectInCurrentList(string hash)
         {
@@ -129,11 +164,7 @@ namespace OctantPath.UI
                 Plugin.Log.Warn($"[songselect] cannot reopen: main={main != null} solo={solo != null}");
                 return false;
             }
-            var key = level.GetBeatmapKeys().FirstOrDefault(k => LevelLookup.IsChart(k, characteristic, difficulty));
-            if (key.beatmapCharacteristic == null)
-            {
-                key = level.GetBeatmapKeys().First();
-            }
+            var key = KeyOf(level, characteristic, difficulty);
             solo.Setup(new LevelSelectionFlowCoordinator.State(category, pack, in key, level));
             var parent = main;
             parent.DismissFlowCoordinator(solo, HMUI.ViewController.AnimationDirection.Horizontal, () =>

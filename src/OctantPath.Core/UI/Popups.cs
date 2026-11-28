@@ -121,8 +121,8 @@ namespace OctantPath.Core.UI
     </horizontal>
     <horizontal spacing='2' preferred-width='{inner-width}' preferred-height='7' child-expand-width='false' child-align='MiddleCenter'>
       <button text='{{draft.retype}}' on-click='draft-retype' font-size='" + Popup.F(ButtonFontSize) + @"' interactable='~draft-idle' preferred-width='30' preferred-height='7' hover-hint='{{draft.retypeHint}}'/>
-      <!-- 難しさの上限（settings の difficultyCeiling）の入切。押すと切り替えて、同じ種類で下見を取り直す（2026-10-25） -->
-      <button text='~ceiling-text' on-click='draft-ceiling' font-size='" + Popup.F(ButtonFontSize) + @"' interactable='~draft-idle' preferred-width='24' preferred-height='7' hover-hint='~ceiling-hint'/>
+      <!-- 難しさの上限（settings の filters の player.outOfRange）の入切。押すと切り替えて、同じ種類で下見を取り直す（2026-10-25）。一覧に項目がなければ出さない（2026-11-17） -->
+      <button active='~ceiling-listed' text='~ceiling-text' on-click='draft-ceiling' font-size='" + Popup.F(ButtonFontSize) + @"' interactable='~draft-idle' preferred-width='24' preferred-height='7' hover-hint='~ceiling-hint'/>
       <action-button text='{{draft.create}}' on-click='draft-create' font-size='" + Popup.F(ButtonFontSize) + @"' interactable='~draft-create-interactable' preferred-width='20' preferred-height='7' hover-hint='{{draft.createHint}}'/>
       <button text='{{common.close}}' on-click='draft-close' font-size='" + Popup.F(ButtonFontSize) + @"' preferred-width='20' preferred-height='7'/>
     </horizontal>", BackButton("draft-back"));

@@ -92,6 +92,51 @@ namespace OctantPath.Core.Tests
         }
 
         [Fact]
+        public void RetriesAfterAWriteThatStoppedHalfwayWithoutBreakingTheLog()
+        {
+            var log = SignalLog.Open(_dir, out _);
+            log.Append(new[] { Like("a"), Like("b") });
+            var write = log.WriteBytes;
+            // 容量が足りず、行の途中まで書いて失敗した
+            log.WriteBytes = (file, data) =>
+            {
+                file.Write(data, 0, 12);
+                throw new IOException("disk full");
+            };
+            Assert.Throws<IOException>(() => log.Append(new[] { Like("c"), Like("d") }));
+            Assert.Equal(2, log.Count);
+            log.WriteBytes = write;
+            log.Append(new[] { Like("c"), Like("d") });
+            var again = SignalLog.Open(_dir, out var error);
+            Assert.Null(error);
+            Assert.Equal(new[] { "a", "b", "c", "d" }, again.Events.Select(e => e.Hash));
+        }
+
+        [Fact]
+        public void KeepsWhatAnotherWriterOfTheSameFileWrote()
+        {
+            var first = SignalLog.Open(_dir, out _);
+            var second = SignalLog.Open(_dir, out _);
+            first.Append(new[] { Like("a") });
+            second.Append(new[] { Like("b") });
+            Assert.Equal(new[] { "a", "b" }, SignalLog.Open(_dir, out _).Events.Select(e => e.Hash));
+        }
+
+        [Fact]
+        public void KnowsWhichChartsWereImported()
+        {
+            var log = SignalLog.Open(_dir, out _);
+            var play = new SignalEvent { Type = SignalTypes.ImportedPlay, Source = "PlayerData", Hash = new string('B', 40), Characteristic = "Standard", Difficulty = "Expert", Count = 3, At = DateTime.UtcNow };
+            // 取り込みが途中で止まった: お気に入りと 1 譜面目だけが書けた
+            log.Append(new[] { new SignalEvent { Type = SignalTypes.Like, Source = "PlayerData", Hash = new string('a', 40), At = DateTime.UtcNow }, play });
+            var imported = SignalLog.Open(_dir, out _).ImportedCharts();
+            Assert.Contains(SignalLog.ChartKey(play), imported);
+            Assert.Contains(SignalLog.ChartKey(new SignalEvent { Hash = new string('b', 40), Characteristic = "Standard", Difficulty = "Expert" }), imported);
+            Assert.DoesNotContain(SignalLog.ChartKey(new SignalEvent { Hash = new string('b', 40), Characteristic = "Standard", Difficulty = "Hard" }), imported);
+            Assert.Single(imported);
+        }
+
+        [Fact]
         public void ReadsARecordWrittenWithTheOldNumbers()
         {
             // 契約3 1.x の正本には seq が付いている。知らない項目として読み飛ばす（移行はしない）
@@ -126,6 +171,26 @@ namespace OctantPath.Core.Tests
         private static SignalEvent Like(string hash) => new SignalEvent { Type = SignalTypes.Like, Hash = hash, At = At };
         private static SignalEvent Removed(string hash) => new SignalEvent { Type = SignalTypes.LikeRemoved, Hash = hash, At = At };
         private static SignalEvent Vote(string hash, string type) => new SignalEvent { Type = type, Hash = hash, At = At };
+    }
+
+    public class RecordLockTests : IDisposable
+    {
+        private readonly string _dir = Path.Combine(Path.GetTempPath(), "octantpath-lock-" + Guid.NewGuid().ToString("N"));
+
+        public void Dispose() => Directory.Delete(_dir, true);
+
+        [Fact]
+        public void OnlyOneHolderUntilItLetsGo()
+        {
+            var first = RecordLock.TryAcquire(_dir);
+            Assert.NotNull(first);
+            Assert.Null(RecordLock.TryAcquire(_dir));
+            first.Dispose();
+            using (var again = RecordLock.TryAcquire(_dir))
+            {
+                Assert.NotNull(again);
+            }
+        }
     }
 
     public class SignalDiffTests
@@ -259,7 +324,7 @@ namespace OctantPath.Core.Tests
         {
             var host = new FakeOctantCompass
             {
-                Health = _ => (HttpStatusCode.OK, "{\"apiVersion\":\"2.0\",\"status\":\"ready\",\"paired\":true,\"instanceId\":\"test\",\"signals\":0}"),
+                Health = _ => (HttpStatusCode.OK, "{\"apiVersion\":\"3.0\",\"status\":\"ready\",\"paired\":true,\"instanceId\":\"test\",\"signals\":0}"),
                 Pair = (_, _) => (HttpStatusCode.OK, "{\"token\":\"t\"}"),
             };
             var handler = new SignalsHandler(host, this);

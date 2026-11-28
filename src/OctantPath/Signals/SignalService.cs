@@ -28,6 +28,8 @@ namespace OctantPath.Signals
         private readonly OctantPathFolders _folders;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly List<SignalEvent> _pending = new List<SignalEvent>();
+        private readonly List<Core.Stats.MapperRecord> _pendingMappers = new List<Core.Stats.MapperRecord>();
+        private readonly Core.Stats.MapperLog _mappers;
         private readonly SemaphoreSlim _syncLock = new SemaphoreSlim(1, 1);
 
         private SignalLog _log;
@@ -37,9 +39,12 @@ namespace OctantPath.Signals
         private string _hostInstance;
         private int? _sent;
         private bool _stopped;
+        // user_delete を足したマップ。signal を書けたら台帳を削除済みにする
+        private readonly List<OwnedMap> _deletesToMark = new List<OwnedMap>();
 
-        public SignalService(GameScenesManager gameScenesManager, PlayerDataModel playerDataModel, ConnectionService connection, OwnershipLedger ledger, OctantPathFolders folders)
+        public SignalService(GameScenesManager gameScenesManager, PlayerDataModel playerDataModel, ConnectionService connection, OwnershipLedger ledger, OctantPathFolders folders, Core.Stats.MapperLog mappers)
         {
+            _mappers = mappers;
             _gameScenesManager = gameScenesManager;
             _playerDataModel = playerDataModel;
             _connection = connection;
@@ -56,6 +61,11 @@ namespace OctantPath.Signals
 
         public void Initialize()
         {
+            if (!Plugin.RecordsWritable)
+            {
+                Stop(Lang.T("records.otherGame"));
+                return;
+            }
             _log = SignalLog.Open(_folders.Root, out var error);
             if (_log == null)
             {
@@ -172,12 +182,31 @@ namespace OctantPath.Signals
                 {
                     // プレイ中なので、ここでは書かない
                     _pending.Add(play);
+                    var names = MapperNames(setupData, play.Hash);
+                    if (names != null)
+                    {
+                        _pendingMappers.Add(names);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 // 観測に失敗してもゲームを妨げない（OctantPath 法 4.5）
                 Plugin.Log.Warn($"[signals] play could not be observed: {ex.Message}");
+            }
+        }
+
+        // 振り返りのために、遊んだ譜面に書かれた作者名と曲名を残す（BeatSaver から取っていない曲でも作者でまとめられ、消えた曲にも名前を出せるように）
+        private static Core.Stats.MapperRecord MapperNames(StandardLevelScenesTransitionSetupDataSO setupData, string hash)
+        {
+            try
+            {
+                var level = setupData.beatmapLevel;
+                return Core.Stats.MapperRecord.FromLevel(hash, level?.allMappers, DateTime.UtcNow, level?.songName, level?.songAuthorName);
+            }
+            catch (Exception)
+            {
+                return null;
             }
         }
 
@@ -317,7 +346,9 @@ namespace OctantPath.Signals
             CollectVotes("votedSongs");
 
             // PlayerData のプレイ回数。途中終了も含むが、初めの手がかりとして取り込む（契約1（OctantCompass to OctantVector）の好みの判定ルール）。
-            // スコアがあれば（validScore）一度はクリアした譜面として cleared を付ける。日付と修飾は分からない
+            // スコアがあれば（validScore）一度はクリアした譜面として cleared を付ける。日付と修飾は分からない。
+            // 前の起動の取り込みが途中で止まっていたら、記録にもう入っている譜面は飛ばす（お気に入りと投票は、もともと記録との差分だけを足す）
+            var imported = _log.ImportedCharts();
             foreach (var stats in _playerDataModel.playerData.levelsStatsData.Values)
             {
                 var hash = LevelIds.Hash(stats.levelID);
@@ -325,7 +356,7 @@ namespace OctantPath.Signals
                 {
                     continue;
                 }
-                _pending.Add(new SignalEvent
+                var play = new SignalEvent
                 {
                     Type = SignalTypes.ImportedPlay,
                     Source = "PlayerData",
@@ -335,7 +366,11 @@ namespace OctantPath.Signals
                     Count = stats.playCount,
                     Cleared = stats.validScore,
                     At = at,
-                });
+                };
+                if (!imported.Contains(SignalLog.ChartKey(play)))
+                {
+                    _pending.Add(play);
+                }
             }
 
             if (!Flush())
@@ -403,18 +438,34 @@ namespace OctantPath.Signals
             }
             foreach (var map in ledger.Maps.Where(m => m.State == "trial"))
             {
-                if (!Directory.Exists(Path.Combine(_folders.Levels, map.Folder)))
+                if (Directory.Exists(Path.Combine(_folders.Levels, map.Folder)) || MovedByOctantPath(map) || _deletesToMark.Any(m => m.Hash == map.Hash && m.Folder == map.Folder))
                 {
-                    if (_ledger.MarkDeletedByUser(map.Hash, map.Folder))
-                    {
-                        _pending.Add(new SignalEvent { Type = SignalTypes.UserDelete, Hash = map.Hash, At = DateTime.UtcNow });
-                    }
+                    continue;
                 }
+                // 前の起動で user_delete を書けたあと、台帳に書く前に止まっていたら、signal はもう足さない
+                var logged = _log.Events.Concat(_pending).Any(e => e.Type == SignalTypes.UserDelete && e.Hash == map.Hash && e.At >= map.AcquiredAt);
+                if (!logged)
+                {
+                    _pending.Add(new SignalEvent { Type = SignalTypes.UserDelete, Hash = map.Hash, At = DateTime.UtcNow });
+                }
+                _deletesToMark.Add(map);
             }
+        }
+
+        // 整理（Janitor）が CustomLevels か脇の置き場へ移したあと、台帳に書く前に止まったもの。利用者が消したのではない
+        private bool MovedByOctantPath(OwnedMap map)
+        {
+            if (Directory.Exists(Path.Combine(UnityGame.InstallPath, "Beat Saber_Data", "CustomLevels", map.Folder)))
+            {
+                return true;
+            }
+            var aside = Path.Combine(_folders.Root, Core.Trials.Janitor.DeletingFolderName);
+            return Directory.Exists(aside) && Directory.EnumerateDirectories(aside, map.Folder + ".*").Any();
         }
 
         private bool Flush()
         {
+            FlushMappers();
             if (_pending.Count == 0 || _stopped)
             {
                 return !_stopped;
@@ -423,6 +474,12 @@ namespace OctantPath.Signals
             {
                 var added = _log.Append(_pending);
                 _pending.Clear();
+                // user_delete を書けてから、台帳を削除済みにする（先に台帳に書いて止まると、その user_delete が欠ける）
+                foreach (var map in _deletesToMark)
+                {
+                    _ledger.MarkDeletedByUser(map.Hash, map.Folder);
+                }
+                _deletesToMark.Clear();
                 foreach (var e in added)
                 {
                     Plugin.Log.Info($"[signals] {e.Type} {e.Hash} {e.Characteristic} {e.Difficulty} {e.Result}{e.Stage}{(e.Source != null ? " source=" + e.Source : "")}");
@@ -434,6 +491,34 @@ namespace OctantPath.Signals
                 Plugin.Log.Error($"[signals] could not write signals.jsonl: {ex.Message}");
                 return false;
             }
+        }
+
+        // 作者の記録は正本ではないので、書けなくても signal の書き込みは止めない
+        private void FlushMappers()
+        {
+            if (_pendingMappers.Count == 0)
+            {
+                return;
+            }
+            // 1 件ずつ書く。書けなかったものは残して、次に書く
+            var failed = new List<Core.Stats.MapperRecord>();
+            foreach (var record in _pendingMappers)
+            {
+                try
+                {
+                    _mappers.Add(record);
+                }
+                catch (Exception ex)
+                {
+                    if (failed.Count == 0)
+                    {
+                        Plugin.Log.Warn($"[signals] {Core.Stats.MapperLog.FileName} could not be written: {ex.Message}");
+                    }
+                    failed.Add(record);
+                }
+            }
+            _pendingMappers.Clear();
+            _pendingMappers.AddRange(failed);
         }
 
         private void FlushAndSync()

@@ -32,7 +32,7 @@ OctantPath Desktop は [Releases](https://github.com/BeatOctant/OctantPath/relea
 - 「所有しているマップ」で、ゲームに入っている曲と Desktop で取った曲をまとめて検索・再生・プレビューできます。ゲームに入っている曲は下見で「導入済み」と出し、取り直しません
 - 「設定」のタブで、ペアリング、ゲームのフォルダ、下見の曲数、マップの取得元、ペアリングの名前を変えられます。上の帯で言語とテーマを選べます
 
-ペアリングは「設定」のタブで、つなぐ先（空なら同じ PC の `127.0.0.1:23287`）と、OctantCompass の窓に出る合言葉を入れます。同じ PC でも合言葉が要ります。Desktop は OctantCompass を起動しないので、先に OctantCompass を動かしておきます。
+ペアリングは「設定」のタブで、つなぐ先（空なら同じ PC の `127.0.0.1:23287`）と、OctantCompass のウインドウに出る合言葉を入れます。同じ PC でも合言葉が要ります。Desktop は OctantCompass を起動しないので、先に OctantCompass を動かしておきます。
 
 譜面のプレビューに使う ArcViewer（GPLv3）は、初回の起動で決まった版（約 80MB）をデータの場所の `arcviewer` に取ります。取れなかったときは譜面のプレビューだけが出ません。取り直すときは `arcviewer` を消して起動します。
 
@@ -42,7 +42,7 @@ Desktop は signal を送りません（遊んだ記録がないため）。ゲ�
 
 | オプション | 中身 |
 |---|---|
-| `--no-window` | 窓を出さずにサーバーだけ動かし、ページは http://127.0.0.1:5791 をブラウザで開く。フォルダを選ぶ窓とプレイリストの保存先の選択は使えない |
+| `--no-window` | ウインドウを出さずにサーバーだけ動かし、ページは http://127.0.0.1:5791 をブラウザで開く。フォルダを選ぶウインドウとプレイリストの保存先の選択は使えない |
 | `--data <フォルダ>` | Desktop のデータを全部このフォルダに置く |
 | `--game <フォルダ>` | ゲームのフォルダ（入っている曲を読むだけ）。省くと「設定」のタブで選んだもの |
 | `--userdata <フォルダ>` | ゲームの `UserData/OctantPath` の設定とトークンを読んで、MOD と同じ環境として話す（そのフォルダには書かない） |
@@ -75,14 +75,14 @@ MOD の設定は `UserData/OctantPath/settings.json` です。ほとんどは MO
 | `mixDraftCount`・`mixPrefetchCount` | ミックスの下見に並べる曲数と、先に取る曲数 |
 | `mixAutoAdvance` | 遊び終えたら次の曲を自動で選ぶか（曲選択の上の板の「自動で次へ」） |
 | `mixListOnPanel` | 板にミックスの一覧を出すか |
-| `difficultyCeiling` | 難しさの上限を使うか（板で切り替える） |
+| `filters` | 推薦の絞り込み（母集団）の値を、絞り込みの id ごとに持つ（`player.known` などの id と値の形は OctantCompass の手札の一覧が示す）。書いた id だけが既定値に重なる。既定は削除したマップ・Downvote したマップ・実力の範囲の外を外す（`exclude`）。遊んだマップは絞らない（`include`）。板の絞り込みの帯を押して開く引き出しで切り替える（「遊んだマップ」は `player.known` で すべて / 除く / のみ、「上限」は `player.outOfRange`） |
 | `recommendationPanelScale`・`panelOpacity` | 推薦の板の大きさと不透明度（曲選択の板のマスと、結果画面の板の背景に同じ値を使う） |
 | `zipSource` | マップの取得元（`BeatSaver` か手元のフォルダ） |
 | `environmentName` | ペアリングで OctantCompass に伝える名前（空なら OctantPath が作る） |
 
 settings.json が壊れて読めないときや、片付けの値がおかしいときは、お試しの曲を何も消しません。
 
-OctantCompass とは通信だけでつなぎ、OctantCompass のファイルを読まず、起動もしません。つなぐ先とトークンは `UserData/OctantPath/connection.json` にあります。ペアリングは MOD の「OctantCompass との接続」の画面で、つなぐ先（同じ PC なら空のまま）と OctantCompass の画面に出る合言葉を入れて「ペアリング」を押します。Proton でも Linux の OctantCompass に 127.0.0.1 でつながります（推測: Wine は Linux のネットワークをそのまま使う）。
+OctantCompass とは通信だけでつなぎ、OctantCompass のファイルを読まず、起動もしません。つなぐ先とトークンは `UserData/OctantPath/connection.json` にあります。ペアリングは MOD の「OctantCompass との接続」の画面で、つなぐ先（同じ PC なら空のまま）と OctantCompass の画面に出る合言葉を入れて「ペアリング」を押します。曲選択の上の板の下の段に「接続できません」や「ペアリングが必要です」が出ているときは、それを押してもこの画面が開き、戻ると曲選択に戻ります。Proton でも Linux の OctantCompass に 127.0.0.1 でつながります（推測: Wine は Linux のネットワークをそのまま使う）。
 
 ## MOD が書くファイル
 

@@ -8,6 +8,23 @@ namespace OctantPath.Core.UI
         // 接続の状態のマス（知らせと同じマス）
         public const int ConnectionWidth = 40;
 
+        // 下の段に接続の状態の文が出ているとき、押すと接続の画面（ペアリング）を開く状態。接続できない・ペアリングしていないときだけで、
+        // 準備中・推薦が使えない・想定外の応答は接続の画面では直せないので、今までどおり確かめ直すだけ（2026-11-22）
+        public static bool OpensConnection(Connection.ConnectionState state)
+        {
+            switch (state)
+            {
+                case Connection.ConnectionState.LocalInfoUnreadable:
+                case Connection.ConnectionState.Unreachable:
+                case Connection.ConnectionState.ApiVersionMismatch:
+                case Connection.ConnectionState.NeedsPairing:
+                case Connection.ConnectionState.PairingRejected:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         // 全角（漢字・かな・全角記号など）は 2、それ以外は 1
         public static int Width(char c) => c >= '⺀' ? 2 : 1;
 

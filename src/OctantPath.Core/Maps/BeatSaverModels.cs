@@ -9,6 +9,8 @@ namespace OctantPath.Core.Maps
         [JsonProperty("id")] public string Key { get; set; }
         [JsonProperty("name")] public string Name { get; set; }
         [JsonProperty("metadata")] public BeatSaverMetadata Metadata { get; set; }
+        [JsonProperty("uploader")] public BeatSaverUser Uploader { get; set; }
+        [JsonProperty("collaborators")] public List<BeatSaverUser> Collaborators { get; set; }
         [JsonProperty("versions")] public List<BeatSaverVersion> Versions { get; set; } = new List<BeatSaverVersion>();
 
         // 頼んだ hash の版だけを返す。先頭の版や別の版で代用しない（OctantPath 法 2.1）
@@ -17,6 +19,14 @@ namespace OctantPath.Core.Maps
             var wanted = MapHash.Normalize(hash);
             return wanted == null ? null : Versions.Find(v => MapHash.Normalize(v.Hash) == wanted);
         }
+    }
+
+    // BeatSaver のアカウント。avatar はどこの URL でもあり得るので、使う側が BeatSaverUrls で確かめる
+    public sealed class BeatSaverUser
+    {
+        [JsonProperty("id")] public long? Id { get; set; }
+        [JsonProperty("name")] public string Name { get; set; }
+        [JsonProperty("avatar")] public string Avatar { get; set; }
     }
 
     public sealed class BeatSaverMetadata

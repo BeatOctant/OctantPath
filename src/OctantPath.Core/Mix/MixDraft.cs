@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using OctantPath.Core.Presets;
 using OctantPath.Core.Recommendations;
+using Newtonsoft.Json.Linq;
 
 namespace OctantPath.Core.Mix
 {
@@ -25,13 +26,13 @@ namespace OctantPath.Core.Mix
         public static int Size(int mixDraftCount) => Math.Max(1, mixDraftCount);
 
         // 下見を作る要求
-        public static RecommendationRequest FirstRequest(Preset preset, ChartRef seed, IDictionary<string, string> choices, int size, bool ceiling = false) =>
-            PresetRules.Request(preset, seed, choices, size * FirstFactor, ceiling);
+        public static RecommendationRequest FirstRequest(Preset preset, ChartRef seed, IDictionary<string, string> choices, int size, IDictionary<string, JToken> filters = null) =>
+            PresetRules.Request(preset, seed, choices, size * FirstFactor, filters);
 
         // 入れ替え用を足す要求。同じ種類・起点・選択肢で、今まで出したもの（MixDraft.Seen の hash）を除く
-        public static RecommendationRequest TopUpRequest(Preset preset, ChartRef seed, IDictionary<string, string> choices, int size, IEnumerable<string> seenHashes, bool ceiling = false)
+        public static RecommendationRequest TopUpRequest(Preset preset, ChartRef seed, IDictionary<string, string> choices, int size, IEnumerable<string> seenHashes, IDictionary<string, JToken> filters = null)
         {
-            var request = PresetRules.Request(preset, seed, choices, size * TopUpFactor, ceiling);
+            var request = PresetRules.Request(preset, seed, choices, size * TopUpFactor, filters);
             request.Exclude = seenHashes.Where(h => h != null).Distinct().Select(h => new ExcludeEntry { Hash = h, Reason = "in_draft" }).ToList();
             return request;
         }

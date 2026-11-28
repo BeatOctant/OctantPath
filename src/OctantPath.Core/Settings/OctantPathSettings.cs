@@ -4,6 +4,7 @@ using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OctantPath.Core.Languages;
+using OctantPath.Core.Presets;
 
 namespace OctantPath.Core.Settings
 {
@@ -192,10 +193,17 @@ namespace OctantPath.Core.Settings
         [JsonProperty("mixAutoAdvance")]
         public bool MixAutoAdvance { get; set; }
 
-        // 難しさの上限（足切り）。入なら、どの手札でも、最近のクリアより難しい譜面（Pass で見て、最近のクリアの 97% より重いもの）を出さない。
-        // 推薦の要求の params の ceiling で送る。曲選択の上の板と Desktop のボタンで切り替える（2026-10-25）
-        [JsonProperty("difficultyCeiling")]
-        public bool DifficultyCeiling { get; set; }
+        // 推薦の絞り込み（母集団）の値。キーは絞り込みの id（GET /v1/presets の filters）、値はその id の値（OctantSpecs 契約1 の「絞り込み」、
+        // 2026-11-14）。推薦の要求の params.filters で、一覧にある id だけを送る（FilterRules.ToSend）。
+        // 製品としての既定（遊んだマップ・削除したマップ・Downvote したマップ・実力の範囲の外を外す）は defaults.json が持ち、
+        // settings.json の filters は id ごとに既定に重なる（書いた id だけが変わる）。
+        // 曲選択の上の板と Desktop で、遊んだマップ（player.known。絞らない → 外す → だけ）と難しさの上限（player.outOfRange。外す ⇔ 混ぜる）を切り替える
+        [JsonProperty("filters")]
+        public Dictionary<string, JToken> Filters { get; set; }
+
+        // 難しさの上限（player.outOfRange を外す）が入か
+        [JsonIgnore]
+        public bool DifficultyCeiling => FilterRules.Mode(Filters, FilterRules.OutOfRange) == FilterRules.Exclude;
 
         // 曲選択の上の板の下の段に並べる「推薦の近道」の手札の id（3 枠）。空の枠は最近使った手札で埋める（Core.UI.Shortcuts）。
         // 設定の画面のプルダウンで選ぶ（2026-11-08）
@@ -285,6 +293,25 @@ namespace OctantPath.Core.Settings
             var defaults = DefaultsJson.Value[key];
             var drop = defaults != null && SameValue(defaults, value) && !KeptEvenIfDefault.Contains(key);
             JsonFile.SetValue(Path.Combine(directory, FileName), key, drop ? null : value);
+        }
+
+        // 絞り込みの 1 つの id だけを書き換える（settings.json の filters の、ほかの id と知らない id は残す）。
+        // 既定値と同じ値なら、その id をファイルから消す。filters が空になれば filters ごと消す
+        public static void SaveFilter(string directory, string id, JToken value)
+        {
+            var path = Path.Combine(directory, FileName);
+            var current = File.Exists(path) ? JObject.Parse(File.ReadAllText(path)) : new JObject();
+            var filters = current["filters"] as JObject ?? new JObject();
+            var defaults = DefaultsJson.Value["filters"]?[id];
+            if (value == null || (defaults != null && SameValue(defaults, value)))
+            {
+                filters.Remove(id);
+            }
+            else
+            {
+                filters[id] = value;
+            }
+            JsonFile.SetValue(path, "filters", filters.Count > 0 ? filters : null);
         }
 
         // 数は 2 と 2.0 を同じと見る（画面は小数で、defaults.json は整数で書くことがある）

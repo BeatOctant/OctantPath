@@ -146,10 +146,10 @@ namespace OctantPath.Core.Tests
         public async Task StopsOnAMajorVersionMismatchFromHealth()
         {
             _store.Info.Token = Token;
-            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "3.0"));
+            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "4.0"));
             var status = await Refresh();
             Assert.Equal(ConnectionState.ApiVersionMismatch, status.State);
-            Assert.Contains("Update OctantPath", StatusText.Describe(status));
+            Assert.Contains("OctantPath is out of date", StatusText.Describe(status));
         }
 
         [Theory]
@@ -182,14 +182,14 @@ namespace OctantPath.Core.Tests
             _host.Pair = (_, _) => ((HttpStatusCode)426, OctantSpecsExamples.Text("error.version_mismatch.json"));
             var status = await Pair(Secret);
             Assert.Equal(ConnectionState.ApiVersionMismatch, status.State);
-            Assert.Equal("2.0", status.HostApiVersion);
+            Assert.Equal("3.1", status.HostApiVersion);
         }
 
         [Fact]
         public async Task UsesAnotherMinorVersionAsIs()
         {
             _store.Info.Token = Token;
-            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "2.1"));
+            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "3.1"));
             var status = await Refresh();
             Assert.Equal(ConnectionState.Ready, status.State);
         }
@@ -458,6 +458,46 @@ namespace OctantPath.Core.Tests
             OctantPathSettings.SaveValue(_dir, "downloadStartsPerSecond", 2.0);
             OctantPathSettings.SaveValue(_dir, "autoDownload", true);
             Assert.Empty(JObject.Parse(File.ReadAllText(path)).Properties());
+        }
+
+        // 絞り込みの既定（製品としての既定）は defaults.json が持ち、settings.json の filters は id ごとに重なる
+        [Fact]
+        public void OverlaysTheFiltersIdById()
+        {
+            var defaults = OctantPathSettings.Load(_dir, null);
+            Assert.Equal("include", (string)defaults.Filters["player.known"]);
+            Assert.Equal("exclude", (string)defaults.Filters["player.deleted"]);
+            Assert.Equal("exclude", (string)defaults.Filters["player.downvoted"]);
+            Assert.True(defaults.DifficultyCeiling);
+            Assert.Equal("include", Core.Presets.FilterRules.Mode(defaults.Filters, Core.Presets.FilterRules.Known));
+
+            Directory.CreateDirectory(_dir);
+            File.WriteAllText(Path.Combine(_dir, OctantPathSettings.FileName), "{\"filters\": {\"player.known\": \"only\", \"db.length\": {\"min\": 120}}}");
+            var settings = OctantPathSettings.Load(_dir, null);
+            Assert.Equal("only", Core.Presets.FilterRules.Mode(settings.Filters, Core.Presets.FilterRules.Known));
+            Assert.Equal("exclude", (string)settings.Filters["player.deleted"]);
+            Assert.Equal(120, (double)settings.Filters["db.length"]["min"]);
+            Assert.True(settings.DifficultyCeiling);
+        }
+
+        [Fact]
+        public void SavesOneFilterAndDropsItAtTheDefault()
+        {
+            var path = Path.Combine(_dir, OctantPathSettings.FileName);
+            OctantPathSettings.SaveValue(_dir, "autoDownload", false);
+            OctantPathSettings.SaveFilter(_dir, "player.known", "only");
+            OctantPathSettings.SaveFilter(_dir, "player.outOfRange", "include");
+            var saved = JObject.Parse(File.ReadAllText(path));
+            Assert.Equal(new[] { "player.known", "player.outOfRange" }, ((JObject)saved["filters"]).Properties().Select(p => p.Name));
+            var settings = OctantPathSettings.Load(_dir, null);
+            Assert.Equal("only", Core.Presets.FilterRules.Mode(settings.Filters, Core.Presets.FilterRules.Known));
+            Assert.False(settings.DifficultyCeiling);
+            Assert.Equal("exclude", (string)settings.Filters["player.deleted"]);
+
+            // 既定値に戻すと、その id は消え、全部戻すと filters ごと消える。ほかの項目は残る
+            OctantPathSettings.SaveFilter(_dir, "player.known", "include");
+            OctantPathSettings.SaveFilter(_dir, "player.outOfRange", "exclude");
+            Assert.Equal(new[] { "autoDownload" }, JObject.Parse(File.ReadAllText(path)).Properties().Select(p => p.Name));
         }
 
         [Fact]

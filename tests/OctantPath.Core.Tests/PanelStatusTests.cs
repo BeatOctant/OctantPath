@@ -25,6 +25,23 @@ namespace OctantPath.Core.Tests
             Assert.Equal(expected, PanelStatus.Clip(text, width));
         }
 
+        // 接続できない・ペアリングしていないときだけ、押すと接続の画面を開く
+        [Theory]
+        [InlineData(ConnectionState.LocalInfoUnreadable, true)]
+        [InlineData(ConnectionState.Unreachable, true)]
+        [InlineData(ConnectionState.ApiVersionMismatch, true)]
+        [InlineData(ConnectionState.NeedsPairing, true)]
+        [InlineData(ConnectionState.PairingRejected, true)]
+        [InlineData(ConnectionState.Unknown, false)]
+        [InlineData(ConnectionState.Loading, false)]
+        [InlineData(ConnectionState.Degraded, false)]
+        [InlineData(ConnectionState.Error, false)]
+        [InlineData(ConnectionState.Ready, false)]
+        public void OpensTheConnectionScreenOnlyWhenNotConnectedOrNotPaired(ConnectionState state, bool opens)
+        {
+            Assert.Equal(opens, PanelStatus.OpensConnection(state));
+        }
+
         [Fact]
         public void DoesNotCutAnEmojiInHalf()
         {

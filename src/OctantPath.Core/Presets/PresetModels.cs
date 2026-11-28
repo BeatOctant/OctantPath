@@ -12,6 +12,8 @@ namespace OctantPath.Core.Presets
     {
         [JsonProperty("revision")] public string Revision { get; set; }
         [JsonProperty("presets")] public List<Preset> Presets { get; set; } = new List<Preset>();
+        // その DB と OctantVector で使える絞り込み（2026-11-14）。設定の値のうち、ここにある id だけを送る（FilterRules.ToSend）
+        [JsonProperty("filters")] public List<FilterItem> Filters { get; set; } = new List<FilterItem>();
     }
 
     // 表示名（label・hint・group と入力・選択肢の label）は、文字列か {言語: 文字列}（2026-10-11）。
@@ -158,8 +160,9 @@ namespace OctantPath.Core.Presets
 
         // 押されたときの要求。送るのは id と入力と OctantPath の事実（件数など）と、ユーザーの推薦の設定だけ。
         // 重み・狙い・ジャンルの語は送らない（送るとプリセットの中の条件より優先されるため）。
-        // ceiling: 設定の難しさの上限（difficultyCeiling）。入のときだけ params の ceiling で送る（手札の params とは混ぜて使われる）
-        public static RecommendationRequest Request(Preset preset, ChartRef seed, IDictionary<string, string> choices, int count, bool ceiling = false)
+        // filters: 設定の絞り込みの値のうち送るもの（FilterRules.ToSend）。params の filters で送る。手札が同じ id の値を持てば、
+        // その手札の推薦ではそちらが使われる（応答の overriddenFilters）
+        public static RecommendationRequest Request(Preset preset, ChartRef seed, IDictionary<string, string> choices, int count, IDictionary<string, JToken> filters = null)
         {
             return new RecommendationRequest
             {
@@ -168,7 +171,9 @@ namespace OctantPath.Core.Presets
                 Seed = UsesSeed(preset) ? seed : null,
                 Count = count,
                 Difficulty = null,
-                Params = ceiling ? new Dictionary<string, JToken> { ["ceiling"] = true } : null,
+                Params = filters != null && filters.Count > 0
+                    ? new Dictionary<string, JToken> { ["filters"] = new JObject(filters.Select(f => new JProperty(f.Key, f.Value.DeepClone()))) }
+                    : null,
             };
         }
     }

@@ -13,7 +13,7 @@ using OctantPath.Core.Languages;
 namespace OctantPath.Core.Maps
 {
     // BeatSaver API（外部依存）。問い合わせはまとめて（1 回 50 件まで）、直列に、間隔を空けて送る。
-    // 429 には間隔を倍にして再試行し、上限で止める
+    // 429 には間隔を倍にして（Retry-After があればそれ以上待って）再試行し、上限で止める
     public sealed class BeatSaverClient
     {
         public const int MaxHashesPerRequest = 50;
@@ -23,6 +23,8 @@ namespace OctantPath.Core.Maps
         private readonly Func<TimeSpan, CancellationToken, Task> _delay;
         private readonly SemaphoreSlim _serial = new SemaphoreSlim(1, 1);
         private DateTime _lastRequest = DateTime.MinValue;
+        // BeatSaver が Retry-After で言った、次に送ってよい時刻。後の問い合わせもこれより早くは送らない
+        private DateTime _notBefore = DateTime.MinValue;
 
         public BeatSaverClient(HttpClient http, Func<OctantPathSettings> settings, Func<TimeSpan, CancellationToken, Task> delay = null)
         {
@@ -74,6 +76,20 @@ namespace OctantPath.Core.Maps
             return text == null ? null : JObject.Parse(text).ToObject<BeatSaverMap>();
         }
 
+        private static TimeSpan RetryAfter(HttpResponseMessage response)
+        {
+            var header = response.Headers.RetryAfter;
+            if (header?.Delta != null)
+            {
+                return header.Delta.Value;
+            }
+            if (header?.Date != null)
+            {
+                return header.Date.Value - DateTimeOffset.UtcNow;
+            }
+            return TimeSpan.Zero;
+        }
+
         private async Task<string> GetAsync(string path, CancellationToken cancellationToken)
         {
             await _serial.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -84,7 +100,14 @@ namespace OctantPath.Core.Maps
                 var backoff = interval;
                 while (true)
                 {
-                    var wait = _lastRequest + interval - DateTime.UtcNow;
+                    var now = DateTime.UtcNow;
+                    if (_notBefore - now > settings.BeatSaverApiMaxBackoff)
+                    {
+                        // 言われた時刻が上限より先: 待たずに、送らずに失敗にする
+                        throw new BeatSaverException(Lang.T("beatSaver.tooManyRequests"));
+                    }
+                    var next = _lastRequest + interval;
+                    var wait = (_notBefore > next ? _notBefore : next) - now;
                     if (wait > TimeSpan.Zero)
                     {
                         await _delay(wait, cancellationToken).ConfigureAwait(false);
@@ -97,11 +120,18 @@ namespace OctantPath.Core.Maps
                         if ((int)response.StatusCode == 429)
                         {
                             backoff = TimeSpan.FromTicks(backoff.Ticks * 2);
-                            if (backoff > settings.BeatSaverApiMaxBackoff)
+                            // BeatSaver が待つ長さを言えば（Retry-After）、それより早くは送らない
+                            var retryAfter = RetryAfter(response);
+                            if (retryAfter > TimeSpan.Zero)
+                            {
+                                _notBefore = DateTime.UtcNow + retryAfter;
+                            }
+                            var pause = retryAfter > backoff ? retryAfter : backoff;
+                            if (pause > settings.BeatSaverApiMaxBackoff)
                             {
                                 throw new BeatSaverException(Lang.T("beatSaver.tooManyRequests"));
                             }
-                            await _delay(backoff, cancellationToken).ConfigureAwait(false);
+                            await _delay(pause, cancellationToken).ConfigureAwait(false);
                             continue;
                         }
                         if (response.StatusCode == HttpStatusCode.NotFound)

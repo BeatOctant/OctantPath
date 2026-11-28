@@ -30,6 +30,7 @@ namespace OctantPath.Installers
                 return new MapInstaller(http, () => holder.Current);
             }).AsSingle();
             Container.Bind<OwnershipLedger>().FromInstance(new OwnershipLedger(directory)).AsSingle();
+            Container.Bind<Core.Stats.MapperLog>().FromInstance(new Core.Stats.MapperLog(directory)).AsSingle();
             Container.Bind<PlaylistSync>().AsSingle();
             Container.Bind<HostClient>().AsSingle();
             Container.Bind<IConnectionStore>().FromMethod(_ => new ConnectionStore(directory, Plugin.Log.Warn)).AsSingle();
@@ -67,6 +68,21 @@ namespace OctantPath.Installers
             try
             {
                 OctantPathSettings.SaveValue(_folders.Root, key, value);
+            }
+            catch (System.Exception ex)
+            {
+                Plugin.Log.Warn($"settings.json could not be written: {ex.Message}");
+                return;
+            }
+            Reload();
+        }
+
+        // 板で変えた絞り込みの 1 つの id を settings.json の filters に書いてから読み直す
+        public void SaveFilter(string id, Newtonsoft.Json.Linq.JToken value)
+        {
+            try
+            {
+                OctantPathSettings.SaveFilter(_folders.Root, id, value);
             }
             catch (System.Exception ex)
             {
