@@ -9,7 +9,8 @@ using OctantPath.Core.Languages;
 
 namespace OctantPath.UI
 {
-    // 結果画面の上に浮かぶ小さな板。遊んだ譜面を起点にしたおすすめを数曲だけ出す。行を押すと試聴だけを流し、行の ▶ でそれを次の曲にする
+    // 結果画面の上に浮かぶ小さな板。遊んだ譜面を起点にしたおすすめを数曲だけ出す。題の行は「< 次のおすすめ（手札） >」（next.title）で、題を押すと同じ手札で入れ替え、
+    // < > で手札を替える。右端の絞り込みの絵（filter.png。入は青い絵と下端の点、切は灰色の絵）で、曲選択の板の絞り込みを効かせるかを替える。行を押すと試聴だけを流し、行の ▶ でそれを次の曲にする
     // （押しただけで曲選択へ移ると、聞いてから決められなかった。2026-10-24）。
     // 結果画面が出ている間だけ出す。行は下見の小窓と同じ（DraftCell。外す・入れ替え・取得は出さない）。
     // 選んだ曲を取っている間は、下見の「作成」と同じ帯で進み具合を出す。
@@ -31,13 +32,51 @@ namespace OctantPath.UI
         private const float ListHeight = VisibleCells * CellSize;
         private const float DetailHeight = 4f;
         private const float ProgressWidth = InnerWidth;
+        // 題の行: < と > は押しやすいように広めの固定の幅、題はその間の固定の幅（手札の名前が変わっても < > が動かない）。
+        // 右端は絞り込みの切り替え（曲選択の上の板と同じ絵と色: 入は青い絵と下端の点、切は灰色の絵。地の枠は敷かない）。左にも同じ幅を空けて、題を板の中央に置く
+        // ArrowWidth と FilterWidth は見た目で合わせた値（FilterWidth は曲選択の上の板のマスの幅と同じ）
+        private const float ArrowWidth = 10f;
+        private const float FilterWidth = 7.4f;
+        // 絞り込みの絵の中心を、下の行の ▶ の中心（行の右端から 3.25 + 5.5 / 2。DraftCell）にそろえる右の空き
+        private const float FilterRightPad = 3.25f + 5.5f / 2f - FilterWidth / 2f;
+        private const float SideWidth = FilterWidth + FilterRightPad;
+        private const float HeadWidth = InnerWidth - 2 * ArrowWidth - 2 * SideWidth;
 
         private static readonly UnityEngine.Vector2 PanelSize = new UnityEngine.Vector2(InnerWidth + 2 * Pad,
             PadTop + PadBottom + TitleHeight + ListHeight + DetailHeight + Core.UI.Popups.ProgressHeight + 3 * Gap);
 
+        // 押せる場所。文字だけでなく、決まった幅と題の行の高さの枠全体で押下を受ける（透明な押せる絵を敷き、文字は押下を受けない）。
+        // 指し棒を当てると枠がうっすら明るくなる。文字の部品は id「<name>-text」、押せる絵は「<name>-area」
+        private static string Area(string name, string click, string hint, float width, string text, float fontSize, string align) =>
+            "<stack preferred-width='" + Core.UI.Popup.F(width) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'>" +
+            "<clickable-image id='" + name + "-area' on-click='" + click + "' hover-hint='" + hint + "' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
+            "<text id='" + name + "-text' text='" + text + "' font-size='" + Core.UI.Popup.F(fontSize) + "' align='" + align + "' word-wrapping='false' overflow-mode='Ellipsis'/>" +
+            "</stack>";
+
+        // < と >。左向きの山形の絵（> は左右に裏返す）。押せるのは枠全体
+        private static string ArrowArea(string name, string click) =>
+            "<stack preferred-width='" + Core.UI.Popup.F(ArrowWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'>" +
+            "<clickable-image id='" + name + "-area' on-click='" + click + "' hover-hint='~hand-hint' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
+            "<image id='" + name + "-mark' src='OctantPath.Icons.back.png' preserve-aspect='true'/>" +
+            "</stack>";
+
+        // 押せる絵の色。ふだんはほぼ透明（透明そのものだと押下を受けないことがあるので、わずかに色を残す）、指し棒を当てるとうっすら明るい
+        private const string AreaColor = "#FFFFFF03";
+        private const string AreaHighlight = "#FFFFFF1A";
+
         private static readonly string Bsml = @"<bg>
   <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter' spacing='" + Core.UI.Popup.F(Gap) + "' pad-left='" + Core.UI.Popup.F(Pad) + "' pad-right='" + Core.UI.Popup.F(Pad) + "' pad-top='" + Core.UI.Popup.F(PadTop) + "' pad-bottom='" + Core.UI.Popup.F(PadBottom) + @"'>
-    <clickable-text text='~title-text' on-click='title-click' hover-hint='~title-hint' font-size='3' align='Center' word-wrapping='false' overflow-mode='Ellipsis' preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
+    <horizontal preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"' child-control-width='true' child-expand-width='false' child-align='MiddleCenter'>
+      <horizontal preferred-width='" + Core.UI.Popup.F(SideWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
+      " + ArrowArea("previous", "previous-click") + @"
+      " + Area("title", "title-click", "~title-hint", HeadWidth, "~title-text", 3f, "Center") + @"
+      " + ArrowArea("next", "next-click") + @"
+      <stack preferred-width='" + Core.UI.Popup.F(FilterWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'>
+        <clickable-image id='filter-icon' src='OctantPath.Icons.filter.png' on-click='filter-click' preserve-aspect='true' hover-hint='-'/>
+        <image id='filter-dot' src='OctantPath.Icons.dot.png' preserve-aspect='true'/>
+      </stack>
+      <horizontal preferred-width='" + Core.UI.Popup.F(FilterRightPad) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
+    </horizontal>
     <text text='~notice-text' active='~notice-visible' font-size='3' color='#BBBBBB' align='Center' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'/>
     <custom-list id='list' active='~list-visible' contents='cells' select-cell='select-cell' visible-cells='" + VisibleCells + "' cell-size='" + Core.UI.Popup.F(CellSize) + "' clickable-cells='true' list-width='" + Core.UI.Popup.F(InnerWidth) + "' list-height='" + Core.UI.Popup.F(ListHeight) + "' preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'>
       " + DraftCell.PlayOnlyTemplate + @"
@@ -53,6 +92,10 @@ namespace OctantPath.UI
         private readonly Action<RecommendationItem> _chosen;
         private readonly Action<RecommendationItem> _previewed;
         private readonly Action _again;
+        private readonly Action<int> _cycle;
+        private readonly Action _toggleFilters;
+        private readonly Func<bool> _filtersOn;
+        private readonly Func<string> _filtersHint;
         private readonly Func<float> _scale;
         private readonly Func<double> _opacity;
         private readonly CoverCache _covers;
@@ -99,9 +142,15 @@ namespace OctantPath.UI
         // scale は板の大きさ（推薦の板と同じ、設定の倍率をかけたもの）、opacity は背景の不透明度（設定の値）。
         // 置き場所は曲選択の板と同じ: baseOf はその板の下の縁（まだなければ null で、そのときは結果画面のすぐ上）。
         // 板は結果画面のすぐ上に固定する。曲選択の板とは結びつけない（曲選択の板を小さくしたので、そろえる意味がなくなった。2026-11-03）
-        // previewed は行を押して試聴を流したとき（並びを出すたびに 1 曲 1 回）、again は題を押したとき（別の曲に入れ替える）
-        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Func<float> scale, Func<double> opacity)
+        // previewed は行を押して試聴を流したとき（並びを出すたびに 1 曲 1 回）、again は題を押したとき（別の曲に入れ替える）。
+        // cycle は手札の名前か ‹ › を押したとき（+1 で次、-1 で前の手札にする）、toggleFilters は右端の切り替えを押したとき。
+        // filtersOn はその切り替えが入か、filtersHint は切り替えに指し棒を当てたときの説明（効いている絞り込み）
+        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Action<int> cycle, Action toggleFilters, Func<bool> filtersOn, Func<string> filtersHint, Func<float> scale, Func<double> opacity)
         {
+            _cycle = cycle;
+            _toggleFilters = toggleFilters;
+            _filtersOn = filtersOn;
+            _filtersHint = filtersHint;
             _covers = covers;
             _preview = preview;
             _playCounts = playCounts;
@@ -115,8 +164,88 @@ namespace OctantPath.UI
         // いま出している（出そうとしている）おすすめが items か。次に遊び始めると空に替わる
         public bool Holds(List<RecommendationItem> items) => _items == items;
 
+        // 「Up next（手札の名前）」。手札が決まっていなければ「Up next」だけ
         [UIValue("title-text")]
-        public string TitleText => _title;
+        public string TitleText => string.IsNullOrEmpty(_title) ? Lang.T("next.titlePlain") : Lang.T("next.title", new { preset = _title });
+
+        [UIAction("filter-click")]
+        private void FilterClick()
+        {
+            _toggleFilters();
+            ShowFilterSwitch();
+        }
+
+        [UIValue("hand-hint")]
+        public string HandHint => Lang.T("next.handHint");
+
+        [UIAction("previous-click")]
+        private void PreviousClick() => _cycle(-1);
+
+        [UIAction("next-click")]
+        private void NextClick() => _cycle(1);
+
+        [UIComponent("filter-icon")]
+        private ClickableImage _filterIcon;
+
+        [UIComponent("filter-dot")]
+        private HMUI.ImageView _filterDot;
+
+        [UIComponent("previous-mark")]
+        private HMUI.ImageView _previousMark;
+
+        [UIComponent("title-text")]
+        private TMPro.TextMeshProUGUI _titleText;
+
+        [UIComponent("next-mark")]
+        private HMUI.ImageView _nextMark;
+
+        // 山形の絵の大きさ（枠の高さに対する割合）。見た目で合わせた値
+        private const float MarkScale = 0.7f;
+
+        // 文字と山形の絵は押下を受けない（下の押せる絵が受ける）
+        private void LetTextsPassClicks()
+        {
+            foreach (var graphic in new UnityEngine.UI.Graphic[] { _previousMark, _titleText, _nextMark })
+            {
+                if (graphic != null)
+                {
+                    graphic.raycastTarget = false;
+                }
+            }
+            // 山形の絵は枠の高さの半分ほどにして、> は左右に裏返す
+            foreach (var mark in new[] { _previousMark, _nextMark })
+            {
+                if (mark != null)
+                {
+                    mark.rectTransform.localScale = new UnityEngine.Vector3(mark == _nextMark ? -MarkScale : MarkScale, MarkScale, 1f);
+                }
+            }
+        }
+
+        // 絞り込みの切り替えの色（入は青、切は灰）と、指し棒を当てたときの説明（効いている絞り込み）を、今の設定に合わせる
+        public void ShowFilterSwitch()
+        {
+            if (_filterIcon == null)
+            {
+                return;
+            }
+            var on = _filtersOn();
+            _filterIcon.DefaultColor = on ? RecommendationTab.TileOnText : RecommendationTab.TileOffText;
+            _filterIcon.HighlightColor = UnityEngine.Color.Lerp(_filterIcon.DefaultColor, UnityEngine.Color.white, 0.5f);
+            _filterIcon.color = _filterIcon.DefaultColor;
+            if (_filterDot != null)
+            {
+                RecommendationTab.PlaceDot(_filterDot);
+                _filterDot.color = RecommendationTab.TileOnText;
+                _filterDot.raycastTarget = false;
+                _filterDot.gameObject.SetActive(on);
+            }
+            var hint = _filterIcon.GetComponent<HMUI.HoverHint>();
+            if (hint != null)
+            {
+                hint.text = _filtersHint();
+            }
+        }
 
         [UIValue("title-hint")]
         public string TitleHint => Lang.T("next.againHint");
@@ -137,10 +266,12 @@ namespace OctantPath.UI
         [UIValue("list-visible")]
         public bool ListVisible => _notice == null;
 
-        public void Show(string title, List<RecommendationItem> items, string detail)
+        // hand は題の後ろに括弧で出す手札の名前（空なら出さない）
+        public void Show(string hand, List<RecommendationItem> items, string detail)
         {
+            _loading = false;
             SetNotice(null);
-            _title = title;
+            _title = hand;
             _items = items ?? new List<RecommendationItem>();
             _chosenItem = null;
             _previewedItems.Clear();
@@ -150,14 +281,26 @@ namespace OctantPath.UI
             Fill();
             NotifyPropertyChanged(nameof(TitleText));
             NotifyPropertyChanged(nameof(DetailText));
+            ShowFilterSwitch();
         }
 
         // おすすめを出せない譜面でも板は出し、一覧の場所に「出せない」と理由を出す（結果画面の間だけ。次に遊び始めると Show で消える）
-        public void ShowUnavailable(string title, string reason)
+        public void ShowUnavailable(string hand, string reason)
         {
-            Show(title, new List<RecommendationItem>(), "");
+            Show(hand, new List<RecommendationItem>(), "");
             SetNotice(Lang.T("next.unavailable") + (string.IsNullOrEmpty(reason) ? "" : $"\n<size=85%>{reason}</size>"));
         }
+
+        // 推薦を待っている間も板（枠と題）は出し、一覧の場所に「探しています」と出す
+        // 一覧は空のまま出し、説明の行に書く（理由の文に替えると板の中身の高さが変わり、題の行がずれる）
+        public void ShowLoading(string hand)
+        {
+            Show(hand, new List<RecommendationItem>(), Lang.T("next.loading"));
+            _loading = true;
+        }
+
+        // 推薦を待っているところ（一覧が空でも板を出す）
+        private bool _loading;
 
         private void SetNotice(string notice)
         {
@@ -231,7 +374,7 @@ namespace OctantPath.UI
                     return;
                 }
             }
-            var show = _results.isActivated && _results.isInViewControllerHierarchy && (_items.Count > 0 || _notice != null);
+            var show = _results.isActivated && _results.isInViewControllerHierarchy && (_items.Count > 0 || _notice != null || _loading);
             if (_panel == null)
             {
                 if (!show)
@@ -366,6 +509,8 @@ namespace OctantPath.UI
             }
             PanelLook.Brighten(_progressTrack);
             PanelLook.Brighten(_progressFill);
+            LetTextsPassClicks();
+            ShowFilterSwitch();
             _panel.gameObject.SetActive(false);
             Fill();
             Plugin.Log.Debug($"[results] panel created at {position} (results screen at {rect.position})");

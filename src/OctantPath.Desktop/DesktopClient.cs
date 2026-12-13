@@ -487,7 +487,7 @@ namespace OctantPath.Desktop
         }
 
         // 推薦の要求に入れる絞り込みの値: 設定の値のうち、OctantCompass の一覧にある id だけ（MOD と同じ）
-        private Dictionary<string, JToken> ChosenFilters() => FilterRules.ToSend(_settings.Filters, _presets.Presets?.Filters);
+        private Dictionary<string, JToken> ChosenFilters() => FilterRules.ToSend(_settings.Filters, GameFilters.Usable(_presets.Presets?.Filters, null));
 
         // 1 つの項目を保存する。保存した値は次の操作からすぐ使う（Desktop は操作のたびに設定を読み直す）
         public object SaveSetting(JObject body)

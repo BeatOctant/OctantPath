@@ -6,7 +6,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>OctantPath</AssemblyName>
     <RootNamespace>OctantPath</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <DebugType>portable</DebugType>

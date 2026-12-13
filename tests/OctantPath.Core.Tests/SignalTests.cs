@@ -324,7 +324,7 @@ namespace OctantPath.Core.Tests
         {
             var host = new FakeOctantCompass
             {
-                Health = _ => (HttpStatusCode.OK, "{\"apiVersion\":\"3.0\",\"status\":\"ready\",\"paired\":true,\"instanceId\":\"test\",\"signals\":0}"),
+                Health = _ => (HttpStatusCode.OK, "{\"apiVersion\":\"4.0\",\"status\":\"ready\",\"paired\":true,\"instanceId\":\"test\",\"signals\":0}"),
                 Pair = (_, _) => (HttpStatusCode.OK, "{\"token\":\"t\"}"),
             };
             var handler = new SignalsHandler(host, this);

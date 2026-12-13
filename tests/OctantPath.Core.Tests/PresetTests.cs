@@ -18,6 +18,8 @@ namespace OctantPath.Core.Tests
     // プリセット（OctantSpecs plans/presets.md）: 一覧をボタンにする決まりと、押したときの要求
     public class PresetTests
     {
+        private static readonly List<string> AllOps = new List<string> { "any", "all", "none" };
+
         private static PresetsResponse Example() => JsonConvert.DeserializeObject<PresetsResponse>(OctantSpecsExamples.Text("presets.response.json"));
 
         [Fact]
@@ -135,7 +137,7 @@ namespace OctantPath.Core.Tests
             var listed = Example().Filters.Concat(new[]
             {
                 new FilterItem { Id = "db.length", Source = "db", Type = FilterItem.Range, Unit = "seconds" },
-                new FilterItem { Id = "db.tags", Source = "db", Type = FilterItem.Values },
+                new FilterItem { Id = "db.tags", Source = "db", Type = FilterItem.Values, Ops = AllOps },
                 new FilterItem { Id = "db.future", Source = "db", Type = "tree" },
             }).ToList();
             var chosen = new Dictionary<string, JToken>
@@ -145,13 +147,34 @@ namespace OctantPath.Core.Tests
                 ["player.deleted"] = JObject.Parse("{\"min\": 1}"),
                 ["player.daysSincePlayed"] = JObject.Parse("{\"min\": 30}"),
                 ["db.length"] = JObject.Parse("{\"min\": 200, \"max\": 100}"),
-                ["db.tags"] = JObject.Parse("{\"only\": [\"tech\"]}"),
+                ["db.tags"] = JObject.Parse("{\"any\": [\"tech\"]}"),
                 ["db.future"] = "exclude",
                 ["db.unlisted"] = JObject.Parse("{\"min\": 1}"),
             };
             var sent = FilterRules.ToSend(chosen, listed);
             Assert.Equal(new[] { "db.tags", "player.daysSincePlayed", "player.known" }, sent.Keys.OrderBy(k => k, StringComparer.Ordinal));
             Assert.Empty(FilterRules.ToSend(chosen, null));
+        }
+
+        // 板の札の項目（遊んだマップ・難しさの上限・db の set と values）だけを外し、札のない項目はそのまま送る
+        [Fact]
+        public void LeavesOutOnlyPanelFilters()
+        {
+            var listed = Example().Filters.Concat(new[]
+            {
+                new FilterItem { Id = "player.deleted", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include" } },
+                new FilterItem { Id = "db.tags", Source = "db", Type = FilterItem.Values, Ops = AllOps },
+            }).ToList();
+            var chosen = new Dictionary<string, JToken>
+            {
+                ["player.known"] = "exclude",
+                ["player.outOfRange"] = "exclude",
+                ["player.deleted"] = "exclude",
+                ["player.daysSincePlayed"] = JObject.Parse("{\"min\": 30}"),
+                ["db.tags"] = JObject.Parse("{\"any\": [\"tech\"]}"),
+            };
+            var sent = FilterRules.ToSendWithoutPanel(chosen, listed);
+            Assert.Equal(new[] { "player.daysSincePlayed", "player.deleted" }, sent.Keys.OrderBy(k => k, StringComparer.Ordinal));
         }
 
         [Fact]
@@ -168,25 +191,43 @@ namespace OctantPath.Core.Tests
         public void CyclesTheModsTileThroughSameAsSeedThenEachChoice()
         {
             var choices = new[] { "Chroma", "Vivify" };
-            var same = JObject.Parse("{\"sameAsSeed\": true}");
-            var withChroma = JObject.Parse("{\"only\": [\"Chroma\"]}");
-            var withVivify = JObject.Parse("{\"only\": [\"Vivify\"]}");
-            Assert.True(JToken.DeepEquals(same, FilterRules.NextValue(null, choices)));
-            Assert.True(JToken.DeepEquals(withChroma, FilterRules.NextValue(same, choices)));
-            Assert.True(JToken.DeepEquals(withVivify, FilterRules.NextValue(withChroma, choices)));
-            Assert.Null(FilterRules.NextValue(withVivify, choices));
+            var item = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Choices = choices.ToList() };
+            var same = JObject.Parse("{\"all\": \"seed\"}");
+            var withChroma = JObject.Parse("{\"any\": [\"Chroma\"]}");
+            var withVivify = JObject.Parse("{\"any\": [\"Vivify\"]}");
+            Assert.True(JToken.DeepEquals(same, FilterRules.NextValue(null, item)));
+            Assert.True(JToken.DeepEquals(withChroma, FilterRules.NextValue(same, item)));
+            Assert.True(JToken.DeepEquals(withVivify, FilterRules.NextValue(withChroma, item)));
+            Assert.Null(FilterRules.NextValue(withVivify, item));
             // 選択肢が変わって今の値が回る値にないときは、絞らないの次から
-            Assert.True(JToken.DeepEquals(same, FilterRules.NextValue(JObject.Parse("{\"only\": [\"Noodle Extensions\"]}"), choices)));
+            Assert.True(JToken.DeepEquals(same, FilterRules.NextValue(JObject.Parse("{\"any\": [\"Noodle Extensions\"]}"), item)));
             Assert.Null(FilterRules.Value(new Dictionary<string, JToken> { ["db.mods"] = "only" }, "db.mods"));
-            var item = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Choices = choices.ToList() };
-            Assert.True(FilterRules.Fits(item, same) && FilterRules.Fits(item, withVivify));
-            Assert.False(FilterRules.Fits(item, JObject.Parse("{\"sameAsSeed\": false}")));
+            // ops にない比べ方は回さない
+            var anyOnly = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = new List<string> { "any" }, Choices = choices.ToList() };
+            Assert.True(JToken.DeepEquals(withChroma, FilterRules.NextValue(null, anyOnly)));
+        }
+
+        [Fact]
+        public void FitsValuesOpsTheListOffersWithListsOrTheSeed()
+        {
+            var item = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Choices = new List<string> { "Chroma" } };
+            foreach (var good in new[] { "{}", "{\"any\": []}", "{\"all\": \"seed\"}", "{\"all\": [\"Chroma\"], \"none\": [\"Vivify\"]}" })
+            {
+                Assert.True(FilterRules.Fits(item, JObject.Parse(good)), good);
+            }
+            // 前の形、一覧にない比べ方、リストでも seed でもない値は合わない
+            foreach (var bad in new[] { "{\"only\": [\"Chroma\"]}", "{\"exclude\": []}", "{\"sameAsSeed\": true}", "{\"any\": \"Chroma\"}", "{\"all\": [1]}" })
+            {
+                Assert.False(FilterRules.Fits(item, JObject.Parse(bad)), bad);
+            }
+            Assert.False(FilterRules.Fits(new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values }, JObject.Parse("{\"any\": []}")));
+            Assert.False(FilterRules.Fits(new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = new List<string> { "any" } }, JObject.Parse("{\"all\": []}")));
         }
 
         [Fact]
         public void MakesTilesForTheListedPanelFiltersAndStepsThemByType()
         {
-            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Label = "Mods", Choices = new List<string> { "Chroma" } };
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Label = "Mods", Choices = new List<string> { "Chroma" } };
             var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Label = "Played maps", Modes = new List<string> { "exclude", "include", "only" } };
             var future = new FilterItem { Id = "db.future", Source = "db", Type = FilterItem.Set, Label = "Future", Modes = new List<string> { "exclude", "include" } };
             var liked = new FilterItem { Id = "player.liked", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include", "only" } };
@@ -197,7 +238,7 @@ namespace OctantPath.Core.Tests
             Assert.Equal("only", (string)FilterRules.Step(chosen, known));
             Assert.Equal("exclude", (string)FilterRules.Step(chosen, future));  // include (not set) -> exclude
             Assert.True(FilterRules.IsOn(FilterRules.Current(chosen, known)) && !FilterRules.IsOn(FilterRules.Current(chosen, future)));
-            Assert.True(JToken.DeepEquals(JObject.Parse("{\"sameAsSeed\": true}"), FilterRules.Step(chosen, mods)));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": \"seed\"}"), FilterRules.Step(chosen, mods)));
             // 一覧の modes に合わない値は送られないので、札も灯らず、絞らない値の次へ進む
             var cap = new FilterItem { Id = "player.outOfRange", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include" } };
             var odd = new Dictionary<string, JToken> { ["player.outOfRange"] = "only", ["db.mods"] = JObject.Parse("{\"sameAsSeed\": false}") };
@@ -206,11 +247,155 @@ namespace OctantPath.Core.Tests
         }
 
         [Fact]
+        public void PicksSeveralChoicesOfAValuesFilterInTheDrawer()
+        {
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Label = "Mods", Choices = new List<string> { "Chroma", "Noodle Extensions", "Vivify" } };
+            var options = FilterRules.Options(mods);
+            JToken Button(string label) => options.First(o => o.Label == label).Value;
+            var chosen = new Dictionary<string, JToken>();
+
+            // 選択肢のボタンは足したり外したりする。並びは choices の順
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Vivify"));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Chroma"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": [\"Chroma\", \"Vivify\"]}"), chosen["db.mods"]));
+            Assert.True(FilterRules.IsChosen(chosen, mods, Button("Chroma")) && FilterRules.IsChosen(chosen, mods, Button("Vivify")));
+            Assert.False(FilterRules.IsChosen(chosen, mods, Button("Noodle")) || FilterRules.IsChosen(chosen, mods, Button(Lang.T("drawer.sameAsSeed"))));
+            Assert.Equal(Lang.T("tile.anyOf", new { label = "Mods", value = "Chroma, Vivify" }), FilterRules.Hint(mods, chosen["db.mods"]));
+
+            // 最後の 1 つを外せば絞らない
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Chroma"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": [\"Vivify\"]}"), chosen["db.mods"]));
+            Assert.Null(FilterRules.Pick(chosen, mods, Button("Vivify")));
+
+            // 起点と同じはその値だけにし、起点と同じから選択肢を押せばその選択肢だけになる。起点と同じをもう一度押せば絞らない
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed")));
+            Assert.True(FilterRules.IsChosen(chosen, mods, Button(Lang.T("drawer.sameAsSeed"))));
+            Assert.Null(FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed"))));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": [\"Noodle Extensions\"]}"), FilterRules.Pick(chosen, mods, Button("Noodle"))));
+
+            // set のボタンはその値
+            var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include", "only" } };
+            Assert.Equal("exclude", (string)FilterRules.Pick(chosen, known, "exclude"));
+        }
+
+        [Fact]
+        public void SameAsSeedFollowsTheMatchSwitch()
+        {
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Label = "Mods", Choices = new List<string> { "Chroma", "Vivify" } };
+            var options = FilterRules.Options(mods);
+            JToken Button(string label) => options.First(o => o.Label == label).Value;
+            var match = FilterRules.MatchOptions(mods);
+            JToken Any = match[0].Value, All = match[1].Value;
+            var chosen = new Dictionary<string, JToken>();
+
+            // 比べ方が どれか のまま 起点と同じ を押すと {"any": "seed"}
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed")));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": \"seed\"}"), chosen["db.mods"]));
+            Assert.True(FilterRules.IsChosen(chosen, mods, Button(Lang.T("drawer.sameAsSeed"))) && FilterRules.IsChosen(chosen, mods, Any));
+            Assert.Equal(Lang.T("tile.sameAsSeedAny", new { label = "Mods" }), FilterRules.Hint(mods, chosen["db.mods"]));
+
+            // 比べ方を替えても 起点と同じ のまま
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, All);
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": \"seed\"}"), chosen["db.mods"]));
+            Assert.True(FilterRules.IsChosen(chosen, mods, Button(Lang.T("drawer.sameAsSeed"))) && FilterRules.IsChosen(chosen, mods, All));
+
+            // 選択肢を押すと 起点と同じ は外れ、比べ方は残る
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Chroma"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": [\"Chroma\"]}"), chosen["db.mods"]));
+
+            // 起点と同じ を all で外すと、比べ方を覚えて絞らない
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed")));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed")));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": []}"), chosen["db.mods"]));
+            Assert.False(FilterRules.MatchActive(chosen, mods));
+        }
+
+        [Fact]
+        public void SwitchesThePickedChoicesBetweenAnyAndAll()
+        {
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Label = "Mods", Choices = new List<string> { "Chroma", "Noodle Extensions", "Vivify" } };
+            var options = FilterRules.Options(mods);
+            JToken Button(string label) => options.First(o => o.Label == label).Value;
+            var match = FilterRules.MatchOptions(mods);
+            Assert.Equal(new[] { "any", "all" }, match.Select(m => (string)m.Value));
+            Assert.Equal(new[] { Lang.T("drawer.matchAny"), Lang.T("drawer.matchAll") }, match.Select(m => m.Label));
+            JToken Any = match[0].Value, All = match[1].Value;
+            var chosen = new Dictionary<string, JToken>();
+
+            // 何も選んでいなければ どれか が灯るが、切り替えは効かない
+            Assert.True(FilterRules.IsChosen(chosen, mods, Any) && !FilterRules.IsChosen(chosen, mods, All));
+            Assert.False(FilterRules.MatchActive(chosen, mods));
+            Assert.Null(FilterRules.Pick(chosen, mods, All));
+
+            // 選んでから すべて に替え、比べ方を保ったまま足す
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Vivify"));
+            Assert.True(FilterRules.MatchActive(chosen, mods));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, All);
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Chroma"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": [\"Chroma\", \"Vivify\"]}"), chosen["db.mods"]));
+            Assert.True(FilterRules.IsChosen(chosen, mods, Button("Chroma")) && FilterRules.IsOn(chosen["db.mods"]));
+            Assert.Equal(Lang.T("tile.allOf", new { label = "Mods", value = "Chroma, Vivify" }), FilterRules.Hint(mods, chosen["db.mods"]));
+
+            // 選んだ値はそのままで比べ方だけ替わる。どれかで最後を外すと絞らない
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Any);
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": [\"Chroma\", \"Vivify\"]}"), chosen["db.mods"]));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, All);
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Chroma"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": []}"), FilterRules.Pick(chosen, mods, Button("Vivify"))));
+
+            // 起点と同じ（{"all": "seed"}）では すべて が灯り、どれか に替えると起点と同じのまま比べ方が替わる
+            chosen["db.mods"] = FilterRules.SameAsSeed();
+            Assert.True(FilterRules.IsChosen(chosen, mods, All));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": \"seed\"}"), FilterRules.Pick(chosen, mods, Any)));
+
+            // 一覧の ops に all がないか、選択肢がなければ切り替えを出さない
+            Assert.Empty(FilterRules.MatchOptions(new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = new List<string> { "any", "none" }, Choices = new List<string> { "Chroma" } }));
+            Assert.Empty(FilterRules.MatchOptions(new FilterItem { Id = "db.mapper", Source = "db", Type = FilterItem.Values, Ops = AllOps }));
+            // 帯: いくつもの比べ方は / でつなぎ、絞らない比べ方は書かない
+            Assert.Equal(Lang.T("tile.allOf", new { label = "Mods", value = "Chroma" }) + " / " + Lang.T("tile.without", new { value = "Vivify" }),
+                FilterRules.Hint(mods, JObject.Parse("{\"all\": [\"Chroma\"], \"none\": [\"Vivify\"]}")));
+        }
+
+        [Fact]
+        public void TheDrawerKeepsTheOpsItDoesNotShow()
+        {
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Label = "Mods", Choices = new List<string> { "Chroma", "Noodle Extensions", "Vivify" } };
+            var options = FilterRules.Options(mods);
+            JToken Button(string label) => options.First(o => o.Label == label).Value;
+            var match = FilterRules.MatchOptions(mods);
+            JToken Any = match[0].Value, All = match[1].Value;
+            var chosen = new Dictionary<string, JToken> { ["db.mods"] = JObject.Parse("{\"any\": [\"Chroma\"], \"none\": [\"Vivify\"]}") };
+
+            // 引き出しは any・all だけを変え、設定に書いた none はそのまま
+            Assert.True(FilterRules.IsChosen(chosen, mods, Button("Chroma")) && FilterRules.IsChosen(chosen, mods, Any));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Noodle"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": [\"Chroma\", \"Noodle Extensions\"], \"none\": [\"Vivify\"]}"), chosen["db.mods"]));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, All);
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": [\"Chroma\", \"Noodle Extensions\"], \"none\": [\"Vivify\"]}"), chosen["db.mods"]));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed")));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": \"seed\", \"none\": [\"Vivify\"]}"), chosen["db.mods"]));
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Any);
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": \"seed\", \"none\": [\"Vivify\"]}"), chosen["db.mods"]));
+            // どれかで選んだものをすべて外しても none は残る
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button(Lang.T("drawer.sameAsSeed")));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"none\": [\"Vivify\"]}"), chosen["db.mods"]));
+            Assert.True(FilterRules.IsOn(chosen["db.mods"]) && !FilterRules.MatchActive(chosen, mods));
+
+            // none だけのときに選択肢を押すと、どれかが足される
+            chosen["db.mods"] = FilterRules.Pick(chosen, mods, Button("Chroma"));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"none\": [\"Vivify\"], \"any\": [\"Chroma\"]}"), chosen["db.mods"]));
+
+            // {"none": "seed"} の説明は「起点のものを除く」で、絞り込みなしにはならない
+            Assert.Equal(Lang.T("tile.withoutSeed", new { label = "Mods" }), FilterRules.Hint(mods, JObject.Parse("{\"none\": \"seed\"}")));
+            Assert.NotEqual(Lang.T("tile.off", new { label = "Mods" }), FilterRules.Hint(mods, JObject.Parse("{\"none\": \"seed\"}")));
+        }
+
+        [Fact]
         public void SummarizesTheFiltersInUseForTheStrip()
         {
             var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Label = "Played maps", Modes = new List<string> { "exclude", "include", "only" } };
             var cap = new FilterItem { Id = "player.outOfRange", Source = "player", Type = FilterItem.Set, Label = "Out of range", Modes = new List<string> { "exclude", "include" } };
-            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Label = "Mods", Choices = new List<string> { "Chroma" } };
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Label = "Mods", Choices = new List<string> { "Chroma" } };
             var liked = new FilterItem { Id = "player.liked", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include", "only" } };
             var listed = new List<FilterItem> { known, cap, mods, liked, known };
             // 絞っていなければ何も出さない
@@ -219,7 +404,7 @@ namespace OctantPath.Core.Tests
             // 絞っているものだけを一覧の順に。板で切り替えない項目（player.liked）と、modes に合わない値は出さない
             var chosen = new Dictionary<string, JToken>
             {
-                ["db.mods"] = JObject.Parse("{\"only\": [\"Chroma\"]}"),
+                ["db.mods"] = JObject.Parse("{\"any\": [\"Chroma\"]}"),
                 ["player.known"] = "exclude",
                 ["player.outOfRange"] = "only",
                 ["player.liked"] = "exclude",
@@ -232,24 +417,23 @@ namespace OctantPath.Core.Tests
         {
             var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "only", "exclude", "include" } };
             var cap = new FilterItem { Id = "player.outOfRange", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include" } };
-            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Choices = new List<string> { "Chroma", "Vivify" } };
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Choices = new List<string> { "Chroma", "Vivify" } };
             var future = new FilterItem { Id = "db.future", Source = "db", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include" } };
             var liked = new FilterItem { Id = "player.liked", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include", "only" } };
 
-            // set は 含む → 除く → だけ の順（modes の順によらない）。values は 絞らない → 起点と同じ → 選択肢
+            // set は 含む → 除く → だけ の順（modes の順によらない）。values は 起点と同じ → 選択肢（絞らないのボタンはない）
             Assert.Equal(new[] { "include", "exclude", "only" }, FilterRules.Options(known).Select(o => (string)o.Value));
             Assert.Equal(new[] { Lang.T("drawer.include"), Lang.T("drawer.exclude") }, FilterRules.Options(cap).Select(o => o.Label));
             var modOptions = FilterRules.Options(mods);
-            Assert.Null(modOptions[0].Value);
-            Assert.True(JToken.DeepEquals(JObject.Parse("{\"sameAsSeed\": true}"), modOptions[1].Value));
-            Assert.Equal(new[] { Lang.T("drawer.all"), Lang.T("drawer.sameAsSeed"), "Chroma", "Vivify" }, modOptions.Select(o => o.Label));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"all\": \"seed\"}"), modOptions[0].Value));
+            Assert.Equal(new[] { Lang.T("drawer.sameAsSeed"), "Chroma", "Vivify" }, modOptions.Select(o => o.Label));
             Assert.Empty(FilterRules.Options(new FilterItem { Id = "db.length", Source = "db", Type = FilterItem.Range }));
             // 選択肢の名前は末尾の " Extensions" を外して見せる（送る値は元のまま）
-            var noodle = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Choices = new List<string> { "Noodle Extensions", "Mapping Extensions" } };
-            Assert.Equal(new[] { "Noodle", "Mapping" }, FilterRules.Options(noodle).Skip(2).Select(o => o.Label));
-            Assert.True(JToken.DeepEquals(JObject.Parse("{\"only\": [\"Noodle Extensions\"]}"), FilterRules.Options(noodle)[2].Value));
+            var noodle = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = AllOps, Choices = new List<string> { "Noodle Extensions", "Mapping Extensions" } };
+            Assert.Equal(new[] { "Noodle", "Mapping" }, FilterRules.Options(noodle).Skip(1).Select(o => o.Label));
+            Assert.True(JToken.DeepEquals(JObject.Parse("{\"any\": [\"Noodle Extensions\"]}"), FilterRules.Options(noodle)[1].Value));
             Assert.Equal(" Extensions", FilterRules.ChoiceLabel(" Extensions"));
-            Assert.Equal(Lang.T("tile.include", new { value = "Noodle" }), FilterRules.Hint(noodle, JObject.Parse("{\"only\": [\"Noodle Extensions\"]}")));
+            Assert.Equal(Lang.T("tile.anyOf", new { label = "db.mods", value = "Noodle" }), FilterRules.Hint(noodle, JObject.Parse("{\"any\": [\"Noodle Extensions\"]}")));
 
             // 値が 3 つまでの項目は 2 つで 1 行、4 つ以上は 1 行に 1 つ。板で切り替えない項目と、2 度目の id は入れない
             var rows = FilterRules.DrawerRows(new List<FilterItem> { known, mods, liked, cap, known, future });
@@ -257,11 +441,55 @@ namespace OctantPath.Core.Tests
             Assert.Empty(FilterRules.DrawerRows(null));
 
             // 選んでいる値: 設定の値（送る値）。設定になければ絞らない値
-            var chosen = new Dictionary<string, JToken> { ["player.known"] = "exclude", ["db.mods"] = JObject.Parse("{\"only\": [\"Vivify\"]}") };
+            var chosen = new Dictionary<string, JToken> { ["player.known"] = "exclude", ["db.mods"] = JObject.Parse("{\"any\": [\"Vivify\"]}") };
             Assert.True(FilterRules.IsChosen(chosen, known, "exclude") && !FilterRules.IsChosen(chosen, known, "include"));
             Assert.True(FilterRules.IsChosen(chosen, cap, "include"));
-            Assert.True(FilterRules.IsChosen(chosen, mods, modOptions[3].Value) && !FilterRules.IsChosen(chosen, mods, null));
+            Assert.True(FilterRules.IsChosen(chosen, mods, modOptions[2].Value) && !FilterRules.IsChosen(chosen, mods, null));
             Assert.True(FilterRules.IsChosen(new Dictionary<string, JToken>(), mods, null));
+        }
+
+        [Fact]
+        public void UsesTheGameFiltersItCanSupplyAndSendsTheirSets()
+        {
+            var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include", "only" } };
+            var cap = new FilterItem { Id = "player.outOfRange", Source = "player", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include" } };
+            var installed = new FilterItem { Id = "game.installed", Source = "game", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include", "only" } };
+            var future = new FilterItem { Id = "game.future", Source = "game", Type = FilterItem.Set, Modes = new List<string> { "exclude", "include" } };
+            var listed = new List<FilterItem> { known, cap, installed, future };
+            var supplied = new[] { "game.installed" };
+
+            // 集合を作れる game の項目は遊んだマップの次に並び、引き出しで同じ行になる。作れない項目は出さない
+            var usable = GameFilters.Usable(listed, supplied);
+            Assert.Equal(new[] { "player.known", "game.installed", "player.outOfRange" }, usable.Select(f => f.Id));
+            Assert.Equal("player.known,game.installed", string.Join(",", FilterRules.DrawerRows(usable)[0].Select(i => i.Id)));
+            Assert.Equal(new[] { "player.outOfRange" }, GameFilters.Usable(new List<FilterItem> { cap, installed }, null).Select(f => f.Id));
+            Assert.Equal(new[] { "player.outOfRange", "game.installed" }, GameFilters.Usable(new List<FilterItem> { cap, installed }, supplied).Select(f => f.Id));
+            Assert.Empty(GameFilters.Usable(null, supplied));
+            Assert.Equal(4, listed.Count);
+
+            // 値はほかの項目と同じく params.filters で送る。作れない項目の値は送らない
+            var chosen = new Dictionary<string, JToken> { ["game.installed"] = "exclude", ["game.future"] = "exclude" };
+            Assert.Equal(new[] { "game.installed" }, FilterRules.ToSend(chosen, usable).Keys);
+            Assert.Empty(FilterRules.ToSendWithoutPanel(chosen, usable));
+
+            // 集合は利用者の値によらず送る（手札が自分の値を書くことがある）
+            var request = new RecommendationRequest();
+            var sets = new Dictionary<string, Func<IEnumerable<string>>> { ["game.installed"] = () => new[] { "a", "b", "a", null } };
+            GameFilters.AddSets(request, usable, sets);
+            Assert.Equal(new[] { "a", "b" }, request.GameSets["game.installed"]);
+            var none = new RecommendationRequest();
+            GameFilters.AddSets(none, GameFilters.Usable(listed, null), sets);
+            Assert.Null(none.GameSets);
+            Assert.Contains("\"gameSets\"", Newtonsoft.Json.JsonConvert.SerializeObject(request));
+            Assert.DoesNotContain("gameSets", Newtonsoft.Json.JsonConvert.SerializeObject(none));
+
+            // 今は作れない集合（null、曲の読み込み中）は送らない。空の集合は 1 つもないという事実なので送る
+            var loading = new RecommendationRequest();
+            GameFilters.AddSets(loading, usable, new Dictionary<string, Func<IEnumerable<string>>> { ["game.installed"] = () => null });
+            Assert.Null(loading.GameSets);
+            var empty = new RecommendationRequest();
+            GameFilters.AddSets(empty, usable, new Dictionary<string, Func<IEnumerable<string>>> { ["game.installed"] = () => new string[0] });
+            Assert.Empty(empty.GameSets["game.installed"]);
         }
 
         [Fact]

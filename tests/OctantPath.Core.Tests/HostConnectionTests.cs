@@ -104,6 +104,18 @@ namespace OctantPath.Core.Tests
         }
 
         [Fact]
+        public async Task PairsWithThisPcWhenTheAddressIsEmpty()
+        {
+            _store.Info.Host = "192.168.0.10";
+            _store.Info.Port = 50123;
+            var status = await Pair(Secret);
+            Assert.Equal(ConnectionState.Ready, status.State);
+            Assert.Null(_store.Info.Host);
+            Assert.Null(_store.Info.Port);
+            Assert.Contains(_host.Requests, r => r.RequestUri.Host == "127.0.0.1" && r.RequestUri.AbsolutePath == "/v1/pair");
+        }
+
+        [Fact]
         public async Task ReportsRejectedPairingAndKeepsTheConnectionInfo()
         {
             var status = await Pair("000000", "192.168.0.10", null);
@@ -146,7 +158,7 @@ namespace OctantPath.Core.Tests
         public async Task StopsOnAMajorVersionMismatchFromHealth()
         {
             _store.Info.Token = Token;
-            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "4.0"));
+            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "5.0"));
             var status = await Refresh();
             Assert.Equal(ConnectionState.ApiVersionMismatch, status.State);
             Assert.Contains("OctantPath is out of date", StatusText.Describe(status));
@@ -182,14 +194,14 @@ namespace OctantPath.Core.Tests
             _host.Pair = (_, _) => ((HttpStatusCode)426, OctantSpecsExamples.Text("error.version_mismatch.json"));
             var status = await Pair(Secret);
             Assert.Equal(ConnectionState.ApiVersionMismatch, status.State);
-            Assert.Equal("3.1", status.HostApiVersion);
+            Assert.Equal("4.0", status.HostApiVersion);
         }
 
         [Fact]
         public async Task UsesAnotherMinorVersionAsIs()
         {
             _store.Info.Token = Token;
-            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "3.1"));
+            _host.Health = _ => (HttpStatusCode.OK, Paired("health.ready.json", apiVersion: "4.1"));
             var status = await Refresh();
             Assert.Equal(ConnectionState.Ready, status.State);
         }

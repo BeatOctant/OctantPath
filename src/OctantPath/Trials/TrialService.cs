@@ -135,7 +135,8 @@ namespace OctantPath.Trials
                     Plugin.Log.Info($"[trial] filling frame {frame.Id}: {current}/{count}");
                     // 起点は送らない。値のない choice も送らない
                     var choices = frame.Choices?.Where(c => !string.IsNullOrEmpty(c.Value)).ToDictionary(c => c.Key, c => c.Value);
-                    var request = PresetRules.Request(preset, null, choices, need, FilterRules.ToSend(settings.Filters, _connection.Presets?.Filters));
+                    var request = PresetRules.Request(preset, null, choices, need, FilterRules.ToSend(settings.Filters, GameFilters.Usable(_connection.Presets?.Filters, null)));
+                    // 持っているマップは Excluded で外す（お試し中のマップはほかの枠に出てよい）ので、game の絞り込みは送らない
                     request.Exclude = Excluded(ledger);
                     total += await FillFrameAsync(frame.Id, need, request).ConfigureAwait(true);
                 }

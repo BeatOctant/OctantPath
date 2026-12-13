@@ -47,6 +47,8 @@ namespace OctantPath.Core.Recommendations
         // "auto"、狙いの名前、クリアできる見込み（0〜1 の数）のどれか。プリセットの要求では送らない（null）
         [JsonProperty("difficulty", NullValueHandling = NullValueHandling.Ignore)] public JToken Difficulty { get; set; } = "auto";
         [JsonProperty("exclude", NullValueHandling = NullValueHandling.Ignore)] public List<ExcludeEntry> Exclude { get; set; }
+        // game の絞り込みの集合（契約3 の gameSets）。キーは一覧の game の id、値はマップの hash
+        [JsonProperty("gameSets", NullValueHandling = NullValueHandling.Ignore)] public Dictionary<string, List<string>> GameSets { get; set; }
         [JsonProperty("params", NullValueHandling = NullValueHandling.Ignore)] public Dictionary<string, JToken> Params { get; set; }
     }
 

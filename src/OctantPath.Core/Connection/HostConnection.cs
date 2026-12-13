@@ -112,11 +112,9 @@ namespace OctantPath.Core.Connection
             {
                 return new ConnectionStatus { State = ConnectionState.LocalInfoUnreadable };
             }
-            if (host != null)
-            {
-                info.Host = ConnectionInfo.IsLoopback(host) && port == null ? null : host;
-                info.Port = port;
-            }
+            // つなぐ先が空（host が null）なら同じ PC の既定に戻す。画面の欄の「空なら同じ PC」のとおり
+            info.Host = host == null || ConnectionInfo.IsLoopback(host) && port == null ? null : host;
+            info.Port = host == null ? null : port;
             var settings = _settings();
             var baseUri = HostClient.BaseUri(info.EffectiveHost, info.EffectivePort);
             var name = string.IsNullOrEmpty(settings.EnvironmentName) ? _defaultEnvironmentName : settings.EnvironmentName;

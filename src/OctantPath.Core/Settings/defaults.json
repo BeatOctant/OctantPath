@@ -38,6 +38,8 @@
   },
   "shortcutPresets": ["song", "for_you", ""],
   "recentPresets": [],
+  "upNextPreset": "",
+  "upNextFilters": true,
   "recommendationPanelScale": 1.5,
   "panelOpacity": 0.95,
   "language": "auto",

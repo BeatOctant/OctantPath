@@ -15,6 +15,20 @@ namespace OctantPath.Maps
             return SongCore.Loader.GetLevelByHash(hash) != null;
         }
 
+        // 曲選択に入っているマップの hash: SongCore の CustomLevels と、別のパックとして読み込んだフォルダ（OctantPath の専用フォルダなど）。
+        // SongCore の読み込みが終わる前は途中までしかないので null（集合を作れない。要求に入れず、OctantVector はその絞り込みを使わない）
+        public static System.Collections.Generic.IEnumerable<string> InstalledHashes()
+        {
+            if (!SongCore.Loader.AreSongsLoaded)
+            {
+                Plugin.Log.Warn("[recommend] songs are still loading; the installed maps filter is not used for this request");
+                return null;
+            }
+            return SongCore.Loader.CustomLevels.Values
+                .Concat(SongCore.Loader.SeparateSongFolders.SelectMany(f => f.Levels.Values))
+                .Select(l => LevelIds.Hash(l.levelID)).Where(h => h != null).Distinct().ToList();
+        }
+
         // 専用フォルダの、そのフォルダに置いたマップが読み込まれていて、その譜面があるか（OctantPath 法 2.5）。
         // SongCore の hash の表は削除のあとに古くなることがあるので、フォルダの一覧で確かめる
         public static BeatmapLevel FindInSeparateFolder(string levelsDirectory, string folder, string hash)

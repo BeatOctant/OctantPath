@@ -214,6 +214,15 @@ namespace OctantPath.Core.Settings
         [JsonProperty("recentPresets", ObjectCreationHandling = ObjectCreationHandling.Replace)]
         public List<string> RecentPresets { get; set; }
 
+        // 結果画面の Up next で使う手札の id。空なら、今のミックスの手札（起点を使うもの）か、一覧で最初に起点を使う手札。
+        // 結果画面の板の ‹ › で手札を替えるたびに書く
+        [JsonProperty("upNextPreset")]
+        public string UpNextPreset { get; set; }
+
+        // 結果画面の Up next に、曲選択の板の絞り込み（Filters）を効かせるか。切ると絞り込みを 1 つも送らない
+        [JsonProperty("upNextFilters")]
+        public bool UpNextFilters { get; set; }
+
         // 推薦の板（曲選択と結果画面の上）の大きさ。BSML の浮かぶ画面の標準（1）に対する倍率
         [JsonProperty("recommendationPanelScale")]
         public double RecommendationPanelScale { get; set; }

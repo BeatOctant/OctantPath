@@ -756,7 +756,7 @@ namespace OctantPath.UI
             _downloads = downloads;
             _levelDetail = levelDetail;
             _connection = connection;
-            _resultsPanel = new ResultsPanel(covers, preview, playCounts, ChooseFromResults, PreviewedFromResults, () => _ = ShowOtherResultsAsync(), () => PanelScale, () => _settingsHolder.Current.PanelOpacity);
+            _resultsPanel = new ResultsPanel(covers, preview, playCounts, ChooseFromResults, PreviewedFromResults, () => _ = ShowOtherResultsAsync(), step => _ = CycleResultsPresetAsync(step), () => _ = ToggleResultsFiltersAsync(), () => _settingsHolder.Current.UpNextFilters, ResultsFiltersHint, () => PanelScale, () => _settingsHolder.Current.PanelOpacity);
         }
 
         public void Initialize()
@@ -1857,6 +1857,7 @@ namespace OctantPath.UI
             {
                 var draftCount = Core.Mix.MixDraftRules.Size(_settingsHolder.Current.MixDraftCount);
                 var request = Core.Mix.MixDraftRules.FirstRequest(preset, _mixSeed, choices, draftCount, ChosenFilters());
+                AddGameSets(request);
                 var result = await _recommendations.RequestAsync(request, _lifetime.Token);
                 if (result.Error != null)
                 {
@@ -2135,6 +2136,7 @@ namespace OctantPath.UI
             try
             {
                 var request = Core.Mix.MixDraftRules.TopUpRequest(_draftPreset, _draftSeed, _draftChoices, Core.Mix.MixDraftRules.Size(_settingsHolder.Current.MixDraftCount), draft.Seen.Select(i => i.Hash), ChosenFilters());
+                AddGameSets(request);
                 var result = await _recommendations.RequestAsync(request, _lifetime.Token);
                 if (draft != _draft)
                 {
@@ -2423,12 +2425,13 @@ namespace OctantPath.UI
                 _lastPlayedChart = null;
                 if (played != null)
                 {
+                    _resultsPanel.ShowLoading(ResultsPreset()?.Label ?? "");
                     _ = LoadResultsAsync(played);
                 }
                 else
                 {
                     // カスタム曲でない（hash がない）譜面。推薦は問い合わせず、出せないことだけを出す
-                    _resultsPanel.ShowUnavailable(Lang.T("next.titlePlain"), Lang.T("next.notCustom"));
+                    _resultsPanel.ShowUnavailable("", Lang.T("next.notCustom"));
                 }
             }
             if (type != GameScenesManager.SceneTransitionType.Pop || _lastPlayedHash == null || _playedInMix == null)
@@ -2508,9 +2511,22 @@ namespace OctantPath.UI
             ShowFilterStrip();
         }
 
-        // 推薦の要求に入れる絞り込みの値: 設定の値のうち、OctantCompass の一覧にある id だけ
+        // 推薦の要求に入れる絞り込みの値: 設定の値のうち、使える一覧（PanelFilters）にある id だけ
         private Dictionary<string, Newtonsoft.Json.Linq.JToken> ChosenFilters() =>
-            FilterRules.ToSend(_settingsHolder.Current.Filters, _connection.Presets?.Filters);
+            FilterRules.ToSend(_settingsHolder.Current.Filters, PanelFilters);
+
+        // MOD が集合を作れる game の絞り込み（要求の gameSets で渡す）
+        private static readonly Dictionary<string, Func<IEnumerable<string>>> GameSets = new Dictionary<string, Func<IEnumerable<string>>>
+        {
+            [GameFilters.Installed] = LevelLookup.InstalledHashes,
+        };
+
+        // 板（引き出し・帯・既定に戻す）と要求で扱う絞り込み: OctantCompass の一覧のうち、集合を作れない game の項目を除いたもの
+        private List<FilterItem> PanelFilters => GameFilters.Usable(_connection.Presets?.Filters, GameSets.Keys);
+
+        // game の絞り込みの集合を要求に入れる
+        private void AddGameSets(RecommendationRequest request) =>
+            GameFilters.AddSets(request, PanelFilters, GameSets);
 
         // 絞り込みの帯（起点の曲の下）: 板で切り替えられる絞り込みのうち、絞っているものを文で並べる（2026-11-22）。
         // 帯を押すと、帯から上へ引き出しが開き、項目ごとに値を選べる（2026-11-22）
@@ -2522,7 +2538,7 @@ namespace OctantPath.UI
         {
             get
             {
-                var used = FilterRules.Summary(_settingsHolder.Current.Filters, _connection.Presets?.Filters);
+                var used = FilterRules.Summary(_settingsHolder.Current.Filters, PanelFilters);
                 return used.Count == 0 ? Lang.T("strip.none") : string.Join(StripSeparator, used);
             }
         }
@@ -2540,7 +2556,7 @@ namespace OctantPath.UI
             NotifyPropertyChanged(nameof(StripText));
             if (_stripLabel != null)
             {
-                var none = FilterRules.Summary(_settingsHolder.Current.Filters, _connection.Presets?.Filters).Count == 0;
+                var none = FilterRules.Summary(_settingsHolder.Current.Filters, PanelFilters).Count == 0;
                 _stripLabel.DefaultColor = none ? StripNoneColor : StripColor;
                 _stripLabel.HighlightColor = UnityEngine.Color.Lerp(_stripLabel.DefaultColor, UnityEngine.Color.white, 0.5f);
                 _stripLabel.color = _stripLabel.DefaultColor;
@@ -3245,7 +3261,7 @@ namespace OctantPath.UI
             bool built;
             try
             {
-                built = _filterDrawer.Build(_drawerRows, DrawerRowsWidth, _connection.Presets?.Filters ?? new List<FilterItem>());
+                built = _filterDrawer.Build(_drawerRows, DrawerRowsWidth, PanelFilters);
             }
             catch (Exception ex)
             {
@@ -3288,7 +3304,7 @@ namespace OctantPath.UI
         // 引き出しの値を押した: 設定に書き、帯と上限のボタンを合わせ、下見の小窓が開いていれば取り直す
         private void ClickDrawerValue(FilterItem item, Newtonsoft.Json.Linq.JToken value)
         {
-            _settingsHolder.SaveFilter(item.Id, value);
+            _settingsHolder.SaveFilter(item.Id, FilterRules.Pick(_settingsHolder.Current.Filters, item, value));
             AfterFilterChange(new[] { item.Id });
         }
 
@@ -3296,7 +3312,7 @@ namespace OctantPath.UI
         [UIAction("drawer-reset")]
         private void DrawerReset()
         {
-            var ids = FilterRules.DrawerRows(_connection.Presets?.Filters).SelectMany(r => r).Select(i => i.Id).ToList();
+            var ids = FilterRules.DrawerRows(PanelFilters).SelectMany(r => r).Select(i => i.Id).ToList();
             foreach (var id in ids)
             {
                 _settingsHolder.SaveFilter(id, null);
@@ -3371,12 +3387,12 @@ namespace OctantPath.UI
         // マスの色。ゲームの曲選択の左のタブに寄せる: 切は暗い地に白っぽい文字、入は少し明るい地に青い文字、押せないときは灰色の文字。
         // 地の濃さは設定の「推薦の板の不透明度」（panelOpacity。結果画面の板の背景と同じ値）
         // マスの地はオンでもオフでも同じ暗い色。オン・オフは文字の色だけで示す（地の色が何種類も混ざると締まりがなかった、2026-11-08）
-        private static readonly UnityEngine.Color TileColorBase = new UnityEngine.Color(0.08f, 0.08f, 0.11f, 1f);
+        internal static readonly UnityEngine.Color TileColorBase = new UnityEngine.Color(0.08f, 0.08f, 0.11f, 1f);
         // 色の意味は 1 つずつ（2026-11-09）: 青 = 入っている（切り替えだけ）、白 = 押せる、薄い灰 = 切り替えの切、暗い灰 = いま押せない。
         // 切り替えの入は、色に加えて下端の点でも示す（色だけに頼らない）
-        private static readonly UnityEngine.Color TileOnText = new UnityEngine.Color(0f, 0.75f, 1f, 1f);
-        private static readonly UnityEngine.Color TileText = new UnityEngine.Color(0.92f, 0.92f, 0.94f, 1f);
-        private static readonly UnityEngine.Color TileOffText = new UnityEngine.Color(0.7f, 0.7f, 0.74f, 1f);
+        internal static readonly UnityEngine.Color TileOnText = new UnityEngine.Color(0f, 0.75f, 1f, 1f);
+        internal static readonly UnityEngine.Color TileText = new UnityEngine.Color(0.92f, 0.92f, 0.94f, 1f);
+        internal static readonly UnityEngine.Color TileOffText = new UnityEngine.Color(0.7f, 0.7f, 0.74f, 1f);
         private static readonly UnityEngine.Color TileDisabledText = new UnityEngine.Color(0.36f, 0.36f, 0.39f, 1f);
 
         private float TileAlpha => PanelLook.Opacity(_settingsHolder.Current.PanelOpacity);
@@ -3417,7 +3433,7 @@ namespace OctantPath.UI
 
         // 点はマスの並びから外し、下端の真ん中に置く（絵の位置は動かさない）。
         // BSML の余白（pad-bottom）は整数しか読めず、0.35 と書くと板ごと作れなかった（2026-11-10）
-        private static void PlaceDot(HMUI.ImageView dot)
+        internal static void PlaceDot(HMUI.ImageView dot)
         {
             var layout = dot.GetComponent<UnityEngine.UI.LayoutElement>() ?? dot.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
             layout.ignoreLayout = true;
@@ -3525,7 +3541,7 @@ namespace OctantPath.UI
             _ = AdvanceAsync();
         }
 
-        // 結果画面のおすすめ: 遊んだ譜面を起点に数曲だけ受け取る（取得はしない）。種類は今のミックスの種類（起点を使うもの）か、一覧で最初の起点を使うもの
+        // 結果画面のおすすめ: 遊んだ譜面を起点に数曲だけ受け取る（取得はしない）。種類は ResultsPreset
         private const int ResultsCount = 3;
 
         // いまの結果画面のおすすめの起点と、そこで出した曲（題を押して入れ替えるときに除く）。次に遊び始めると null
@@ -3549,6 +3565,80 @@ namespace OctantPath.UI
             await LoadResultsAsync(played, true);
         }
 
+        // 結果画面で選べる手札: 押したあとに選ばせる入力のないもの。最近使った手札を先に、残りは OctantCompass の返した順
+        private List<Preset> ResultsPresets()
+        {
+            var usable = ShownPresets().Where(p => PresetRules.Choices(p).Count == 0).ToList();
+            var recent = _settingsHolder.Current.RecentPresets ?? new List<string>();
+            return usable.Where(p => recent.Contains(p.Id)).OrderBy(p => recent.IndexOf(p.Id))
+                .Concat(usable.Where(p => !recent.Contains(p.Id))).ToList();
+        }
+
+        // 結果画面で使う手札: 板の < > で選んだもの。選んでいない（か、一覧からなくなった）ときは、今のミックスの手札（起点を使うもの）か、
+        // 一覧で最初に起点を使う手札
+        private Preset ResultsPreset()
+        {
+            var presets = ResultsPresets();
+            var chosen = presets.FirstOrDefault(p => p.Id == _settingsHolder.Current.UpNextPreset);
+            if (chosen != null)
+            {
+                return chosen;
+            }
+            return _mixPreset != null && PresetRules.UsesSeed(_mixPreset) && presets.Contains(_mixPreset) ? _mixPreset
+                : presets.FirstOrDefault(PresetRules.UsesSeed);
+        }
+
+        // 結果画面の板の < > か手札の名前を押した: 手札を前か次に替えて、同じ起点で出し直す。選んだ手札は次の結果画面でも使う
+        private async System.Threading.Tasks.Task CycleResultsPresetAsync(int step)
+        {
+            var played = _resultsPlayed;
+            var presets = ResultsPresets();
+            if (played == null || presets.Count == 0 || _resultsLoading || _placing != null || _pendingPick != null)
+            {
+                return;
+            }
+            var index = presets.IndexOf(ResultsPreset());
+            // 手札が決まっていなければ、> で先頭、< で末尾へ
+            var target = index < 0 ? (step > 0 ? 0 : presets.Count - 1) : index + step;
+            var next = presets[(target % presets.Count + presets.Count) % presets.Count];
+            _settingsHolder.Save("upNextPreset", next.Id);
+            Plugin.Log.Info($"[results] switching to {next.Id}");
+            await ReloadResultsAsync(played);
+        }
+
+        // 結果画面の板の右端の切り替えを押した: 曲選択の板の絞り込み（板に札のある項目）を効かせるかを替えて、同じ起点・手札で出し直す
+        private async System.Threading.Tasks.Task ToggleResultsFiltersAsync()
+        {
+            var played = _resultsPlayed;
+            // 出し直せないとき（読み込み中・▶ で選んだあと）は切り替えない。切り替えると、絵と届く一覧の絞り込みが食い違う
+            if (played == null || _resultsLoading || _placing != null || _pendingPick != null)
+            {
+                return;
+            }
+            _settingsHolder.Save("upNextFilters", !_settingsHolder.Current.UpNextFilters);
+            Plugin.Log.Info($"[results] filters {(_settingsHolder.Current.UpNextFilters ? "on" : "off")}");
+            await ReloadResultsAsync(played);
+        }
+
+        // 手札か絞り込みを替えたので、出した曲の記憶も消して最初から出し直す
+        private async System.Threading.Tasks.Task ReloadResultsAsync(ChartRef played)
+        {
+            _preview.Stop();
+            _resultsPanel.ShowLoading(ResultsPreset()?.Label ?? "");
+            await LoadResultsAsync(played);
+        }
+
+        // 右端の切り替えに指し棒を当てたときの説明: 入なら効いている絞り込み（曲選択の板の帯と同じ文）、切ならそう書く
+        private string ResultsFiltersHint()
+        {
+            if (!_settingsHolder.Current.UpNextFilters)
+            {
+                return Lang.T("next.filtersOff");
+            }
+            var used = FilterRules.Summary(_settingsHolder.Current.Filters, PanelFilters);
+            return used.Count == 0 ? Lang.T("next.filtersOnNone") : Lang.T("next.filtersOn", new { filters = string.Join(", ", used) });
+        }
+
         // 結果画面の行を押して試聴した。曲への興味の印として残す（推薦にどう使うかは OctantVector が決める。2026-11-04）
         private void PreviewedFromResults(RecommendationItem item)
         {
@@ -3567,9 +3657,7 @@ namespace OctantPath.UI
             var load = ++_resultsLoad;
             try
             {
-                var presets = ShownPresets();
-                var preset = _mixPreset != null && PresetRules.UsesSeed(_mixPreset) && PresetRules.Choices(_mixPreset).Count == 0 ? _mixPreset
-                    : presets.FirstOrDefault(p => PresetRules.UsesSeed(p) && PresetRules.Choices(p).Count == 0);
+                var preset = ResultsPreset();
                 if (preset == null)
                 {
                     var status = _connection.Status;
@@ -3580,16 +3668,17 @@ namespace OctantPath.UI
                         _resultsPanel.SetDetail(why);
                         return;
                     }
-                    _resultsPanel.ShowUnavailable(Lang.T("next.titlePlain"), why);
+                    _resultsPanel.ShowUnavailable("", why);
                     return;
                 }
-                var request = PresetRules.Request(preset, played, null, ResultsCount, ChosenFilters());
+                var request = PresetRules.Request(preset, played, null, ResultsCount, _settingsHolder.Current.UpNextFilters ? ChosenFilters() : FilterRules.ToSendWithoutPanel(_settingsHolder.Current.Filters, PanelFilters));
                 var exclude = new HashSet<string>(_resultsSeen) { played.Hash };
                 if (_mix != null)
                 {
                     exclude.UnionWith(_mix.All.Select(i => i.Hash).Where(h => h != null));
                 }
                 request.Exclude = exclude.Select(h => new ExcludeEntry { Hash = h, Reason = _resultsSeen.Contains(h) ? "shown" : "in_mix" }).ToList();
+                AddGameSets(request);
                 var result = await _recommendations.RequestAsync(request, _lifetime.Token);
                 if (_resultsPlayed != played)
                 {
@@ -3612,7 +3701,7 @@ namespace OctantPath.UI
                 {
                     Plugin.Log.Info($"[results] no recommendations: {result.Error ?? (result.Items.Count == 0 ? "empty" : $"BeatSaver does not know all {result.Items.Count}")}");
                     // 出せなくても板（枠）は残し、理由を出す（2026-10-25）
-                    _resultsPanel.ShowUnavailable(Lang.T("next.title", new { preset = preset.Label }), result.Error ?? Lang.T("recommend.none"));
+                    _resultsPanel.ShowUnavailable(preset.Label, result.Error ?? Lang.T("recommend.none"));
                     return;
                 }
                 foreach (var item in items)
@@ -3622,7 +3711,7 @@ namespace OctantPath.UI
                 }
                 // 選ばなければ進む曲。ミックスのプレイリストで遊んだときだけ進む
                 var next = _playedInMix != null && _settingsHolder.Current.MixAutoAdvance ? _mix?.Next() : null;
-                _resultsPanel.Show(Lang.T("next.title", new { preset = preset.Label }), items, next != null ? Lang.T("next.hintWithNext", new { next = next.Title }) : Lang.T("next.hint"));
+                _resultsPanel.Show(preset.Label, items, next != null ? Lang.T("next.hintWithNext", new { next = next.Title }) : Lang.T("next.hint"));
                 Plugin.Log.Info($"[results] {preset.Id} requestId={result.Response?.RequestId} seed={played.Hash} candidates={items.Count} leftOut={result.Items.Count - items.Count} again={again}");
                 // 押したらすぐ聞けるように、並んだ曲の試聴を先読みする（次の曲を遊び始めて板のおすすめが替わったらやめる）
                 _preview.Prefetch(items.Select(i => i.Version?.PreviewUrl).Where(u => u != null).ToList(), () => _resultsPanel.Holds(items));
@@ -3640,6 +3729,10 @@ namespace OctantPath.UI
                 {
                     // 「探しています…」のままにしない
                     _resultsPanel.SetDetail(Lang.T("recommend.failed", new { detail = ex.Message }));
+                }
+                else if (_resultsPlayed == played)
+                {
+                    _resultsPanel.ShowUnavailable(ResultsPreset()?.Label ?? "", Lang.T("recommend.failed", new { detail = ex.Message }));
                 }
             }
             finally

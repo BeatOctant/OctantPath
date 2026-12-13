@@ -48,7 +48,7 @@ namespace OctantPath.Core.Tests
             }
         }
 
-        // 言語ファイルに同じキーが 2 度ない（後のものが黙って勝ち、別の画面の文を書き換える。2026-11-19）
+        // 言語ファイルに同じキーが 2 度ない（後のものが黙って勝ち、別の画面の文を書き換える）
         [Fact]
         public void BundlesHaveNoDuplicateKeys()
         {
@@ -61,21 +61,21 @@ namespace OctantPath.Core.Tests
             }
         }
 
-        // 絞り込みの札の説明は、項目の名前と値の語だけ（文にしない。2026-11-17）。mod などの値は、結果に残るものが分かるよう「だけ」（only）で書く
-        // （Include では「含める（絞らない）」とも読めた。2026-11-22）
+        // 絞り込みの札の説明は、項目の名前と値の語だけ（文にしない）。values の値は引き出しと同じ読み方（Mods: Any of A）で書き、
+        // 絞らないときは Off（All だと「全部持つ」とも読める）
         [Fact]
         public void NamesAFilterTilesStateInWords()
         {
             Lang.Use(Lang.Default, null);
-            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Label = "Mods" };
+            var mods = new FilterItem { Id = "db.mods", Source = "db", Type = FilterItem.Values, Ops = new List<string> { "any", "all", "none" }, Label = "Mods" };
             var known = new FilterItem { Id = "player.known", Source = "player", Type = FilterItem.Set, Label = "Played maps" };
-            Assert.Equal("Chroma only", FilterRules.Hint(mods, JObject.Parse("{\"only\": [\"Chroma\"]}")));
-            Assert.Equal("Same Mods as seed only", FilterRules.Hint(mods, JObject.Parse("{\"sameAsSeed\": true}")));
-            Assert.Equal("Mods All", FilterRules.Hint(mods, null));
-            Assert.Equal("No Mods", FilterRules.Hint(mods, JObject.Parse("{\"only\": []}")));
+            Assert.Equal("Mods: Any of Chroma", FilterRules.Hint(mods, JObject.Parse("{\"any\": [\"Chroma\"]}")));
+            Assert.Equal("Mods: All of seed", FilterRules.Hint(mods, JObject.Parse("{\"all\": \"seed\"}")));
+            Assert.Equal("Mods Off", FilterRules.Hint(mods, null));
+            Assert.Equal("No Mods", FilterRules.Hint(mods, JObject.Parse("{\"any\": []}")));
             Assert.Equal("Played maps Exclude", FilterRules.Hint(known, "exclude"));
             Assert.Equal("Played maps All", FilterRules.Hint(known, null));
-            Assert.Equal("Noodle only", FilterRules.Hint(mods, JObject.Parse("{\"only\": [\"Noodle Extensions\"]}")));
+            Assert.Equal("Mods: Any of Noodle", FilterRules.Hint(mods, JObject.Parse("{\"any\": [\"Noodle Extensions\"]}")));
         }
 
         [Fact]

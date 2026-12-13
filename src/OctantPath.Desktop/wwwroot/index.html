@@ -177,8 +177,8 @@
   .tile:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); }
   .tile:disabled { opacity: .4; cursor: default; }
   .tile.on { border-color: var(--accent); background: var(--accent-weak); }
-  .tile .label { font-weight: 600; }
-  .tile .hint { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .label { font-weight: 600; flex: 0 0 auto; max-width: 70%; }
+  .tile .hint { flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .options { margin: 2px 0 6px 12px; padding-left: 10px; border-left: 2px solid var(--accent); display: flex; flex-direction: column; gap: 4px; }
   .options .ask { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
   .options .ask a { color: var(--accent); cursor: pointer; }
