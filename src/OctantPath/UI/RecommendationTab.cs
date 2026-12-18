@@ -756,7 +756,7 @@ namespace OctantPath.UI
             _downloads = downloads;
             _levelDetail = levelDetail;
             _connection = connection;
-            _resultsPanel = new ResultsPanel(covers, preview, playCounts, ChooseFromResults, PreviewedFromResults, () => _ = ShowOtherResultsAsync(), step => _ = CycleResultsPresetAsync(step), () => _ = ToggleResultsFiltersAsync(), () => _settingsHolder.Current.UpNextFilters, ResultsFiltersHint, () => PanelScale, () => _settingsHolder.Current.PanelOpacity);
+            _resultsPanel = new ResultsPanel(covers, preview, playCounts, ChooseFromResults, PreviewedFromResults, () => _ = ShowOtherResultsAsync(), () => ResultsPresets().Select(p => (p.Id, p.Label)).ToList(), () => ResultsPreset()?.Id, id => _ = PickResultsPresetAsync(id), () => ResultsCount, () => _ = ToggleResultsFiltersAsync(), () => _settingsHolder.Current.UpNextFilters, ResultsFiltersHint, () => PanelScale, () => _settingsHolder.Current.PanelOpacity);
         }
 
         public void Initialize()
@@ -3541,8 +3541,9 @@ namespace OctantPath.UI
             _ = AdvanceAsync();
         }
 
-        // 結果画面のおすすめ: 遊んだ譜面を起点に数曲だけ受け取る（取得はしない）。種類は ResultsPreset
-        private const int ResultsCount = 3;
+        // 結果画面のおすすめ: 遊んだ譜面を起点に数曲だけ受け取る（取得はしない）。種類は ResultsPreset。
+        // 出す曲の数は設定の upNextCount（6 なら 2 列に 6 曲、ほかは 3 曲）
+        private int ResultsCount => _settingsHolder.Current.UpNextCount >= 6 ? 6 : 3;
 
         // いまの結果画面のおすすめの起点と、そこで出した曲（題を押して入れ替えるときに除く）。次に遊び始めると null
         private ChartRef _resultsPlayed;
@@ -3565,14 +3566,8 @@ namespace OctantPath.UI
             await LoadResultsAsync(played, true);
         }
 
-        // 結果画面で選べる手札: 押したあとに選ばせる入力のないもの。最近使った手札を先に、残りは OctantCompass の返した順
-        private List<Preset> ResultsPresets()
-        {
-            var usable = ShownPresets().Where(p => PresetRules.Choices(p).Count == 0).ToList();
-            var recent = _settingsHolder.Current.RecentPresets ?? new List<string>();
-            return usable.Where(p => recent.Contains(p.Id)).OrderBy(p => recent.IndexOf(p.Id))
-                .Concat(usable.Where(p => !recent.Contains(p.Id))).ToList();
-        }
+        // 結果画面で選べる手札: 押したあとに選ばせる入力のないもの。OctantCompass の返した順のまま（DB が変わらない限り、一覧のいつも同じ場所に同じ手札がある）
+        private List<Preset> ResultsPresets() => ShownPresets().Where(p => PresetRules.Choices(p).Count == 0).ToList();
 
         // 結果画面で使う手札: 板の < > で選んだもの。選んでいない（か、一覧からなくなった）ときは、今のミックスの手札（起点を使うもの）か、
         // 一覧で最初に起点を使う手札
@@ -3588,19 +3583,15 @@ namespace OctantPath.UI
                 : presets.FirstOrDefault(PresetRules.UsesSeed);
         }
 
-        // 結果画面の板の < > か手札の名前を押した: 手札を前か次に替えて、同じ起点で出し直す。選んだ手札は次の結果画面でも使う
-        private async System.Threading.Tasks.Task CycleResultsPresetAsync(int step)
+        // 結果画面の板の手札の一覧で手札を押した: その手札に替えて、同じ起点で出し直す。選んだ手札は次の結果画面でも使う
+        private async System.Threading.Tasks.Task PickResultsPresetAsync(string id)
         {
             var played = _resultsPlayed;
-            var presets = ResultsPresets();
-            if (played == null || presets.Count == 0 || _resultsLoading || _placing != null || _pendingPick != null)
+            var next = ResultsPresets().FirstOrDefault(p => p.Id == id);
+            if (played == null || next == null || _resultsLoading || _placing != null || _pendingPick != null)
             {
                 return;
             }
-            var index = presets.IndexOf(ResultsPreset());
-            // 手札が決まっていなければ、> で先頭、< で末尾へ
-            var target = index < 0 ? (step > 0 ? 0 : presets.Count - 1) : index + step;
-            var next = presets[(target % presets.Count + presets.Count) % presets.Count];
             _settingsHolder.Save("upNextPreset", next.Id);
             Plugin.Log.Info($"[results] switching to {next.Id}");
             await ReloadResultsAsync(played);

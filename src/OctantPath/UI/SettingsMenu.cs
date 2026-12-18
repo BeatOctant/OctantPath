@@ -185,6 +185,16 @@ namespace OctantPath.UI
             set => _settings.Save("mixDraftCount", value);
         }
 
+        [UIValue("up-next-count-text")] public string UpNextCountText => Lang.T("settings.upNextCount");
+        [UIValue("up-next-count-hint")] public string UpNextCountHint => Lang.T("settings.upNextCountHint");
+
+        [UIValue("up-next-count")]
+        public int UpNextCount
+        {
+            get => _settings.Current.UpNextCount >= 6 ? 6 : 3;
+            set => _settings.Save("upNextCount", value >= 6 ? 6 : 3);
+        }
+
         [UIValue("mix-prefetch-count")]
         public int MixPrefetchCount
         {

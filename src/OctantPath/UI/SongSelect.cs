@@ -5,7 +5,9 @@ using UnityEngine;
 
 namespace OctantPath.UI
 {
-    // 曲選択で、ある曲を選んだ状態にする。ゲームの公開のメソッドだけを使う。
+    // 曲選択で、ある曲をその譜面（characteristic と difficulty）を選んだ状態にする。ゲームの公開のメソッドだけを使う。
+    // ゲームの曲詳細は、曲を選ぶたびにプレイヤーが最後に選んだ譜面の種類と難易度を選ぶ（StandardLevelDetailViewController.ShowOwnedContent）。
+    // 曲選択の始まりの状態に渡す BeatmapKey は使われない。そこで曲を選ぶ前に、最後に選んだ譜面をその譜面にする（プレイヤーが難易度を押したときと同じ）
     // 1. 今の一覧にあれば、そのまま選ぶ
     // 2. なければ、曲選択の始まりの状態（ミックスのプレイリスト、なければカテゴリ「すべて」、その曲）を渡して、曲選択を開き直す（BetterSongSearch と同じやり方）。
     //    結果画面が出ている間に開き直すと画面が壊れる（曲詳細が切り替わらなくなった）ので、曲選択が出ているときだけ呼ぶ
@@ -24,6 +26,7 @@ namespace OctantPath.UI
                     Plugin.Log.Warn($"[songselect] {hash} is not loaded");
                     return false;
                 }
+                PreferChart(level, characteristic, difficulty);
                 if (SelectInList(level))
                 {
                     Plugin.Log.Info($"[songselect] selected {hash} in the current list");
@@ -57,6 +60,7 @@ namespace OctantPath.UI
                 {
                     return Select(hash, characteristic, difficulty, null);
                 }
+                PreferChart(level, characteristic, difficulty);
                 solo.Setup(new LevelSelectionFlowCoordinator.State(AllSongs, SongCore.Loader.CustomLevelsPack, KeyOf(level, characteristic, difficulty), level));
                 main.PresentFlowCoordinator(solo, null, HMUI.ViewController.AnimationDirection.Horizontal);
                 Plugin.Log.Info($"[songselect] opened song select on {level.levelID}");
@@ -73,6 +77,20 @@ namespace OctantPath.UI
         {
             var key = level.GetBeatmapKeys().FirstOrDefault(k => LevelLookup.IsChart(k, characteristic, difficulty));
             return key.beatmapCharacteristic == null ? level.GetBeatmapKeys().First() : key;
+        }
+
+        // 曲詳細が次に開く譜面をその譜面にする。曲にその譜面がなければ何もしない（ゲームの選び方のまま）
+        private static void PreferChart(BeatmapLevel level, string characteristic, string difficulty)
+        {
+            var key = level.GetBeatmapKeys().FirstOrDefault(k => LevelLookup.IsChart(k, characteristic, difficulty));
+            var model = Resources.FindObjectsOfTypeAll<PlayerDataModel>().FirstOrDefault();
+            if (key.beatmapCharacteristic == null || model == null)
+            {
+                Plugin.Log.Info($"[songselect] keep the game's chart for {level.levelID}: chart={key.beatmapCharacteristic != null} playerData={model != null}");
+                return;
+            }
+            model.playerData.SetLastSelectedBeatmapCharacteristic(key.beatmapCharacteristic);
+            model.playerData.SetLastSelectedBeatmapDifficulty(key.difficulty);
         }
 
         // 今の一覧にあるときだけ選ぶ（開き直さない）
@@ -164,6 +182,7 @@ namespace OctantPath.UI
                 Plugin.Log.Warn($"[songselect] cannot reopen: main={main != null} solo={solo != null}");
                 return false;
             }
+            PreferChart(level, characteristic, difficulty);
             var key = KeyOf(level, characteristic, difficulty);
             solo.Setup(new LevelSelectionFlowCoordinator.State(category, pack, in key, level));
             var parent = main;

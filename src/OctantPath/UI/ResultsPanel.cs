@@ -9,9 +9,10 @@ using OctantPath.Core.Languages;
 
 namespace OctantPath.UI
 {
-    // 結果画面の上に浮かぶ小さな板。遊んだ譜面を起点にしたおすすめを数曲だけ出す。題の行は「< 次のおすすめ（手札） >」（next.title）で、題を押すと同じ手札で入れ替え、
-    // < > で手札を替える。右端の絞り込みの絵（filter.png。入は青い絵と下端の点、切は灰色の絵）で、曲選択の板の絞り込みを効かせるかを替える。行を押すと試聴だけを流し、行の ▶ でそれを次の曲にする
-    // （押しただけで曲選択へ移ると、聞いてから決められなかった。2026-10-24）。
+    // 結果画面の上に浮かぶ小さな板。遊んだ譜面を起点にしたおすすめを数曲だけ出す。題の行は「次のおすすめ（手札） ▾」で、「次のおすすめ」を押すと同じ手札で入れ替え、
+    // 「（手札） ▾」を押すと手札の一覧が開き、押した手札に替える。右端の絞り込みの絵（filter.png。入は青い絵と下端の点、切は灰色の絵）で、曲選択の板の絞り込みを効かせるかを替える。
+    // 行を押すと試聴だけを流し、行の ▶ でそれを次の曲にする（押しただけで曲選択へ移ると、聞いてから決められなかった）。
+    // 曲は 1 列に 3 曲か、2 列に 6 曲（設定の upNextCount）。2 列のときは板を横に広げ、左から右へ、上の段から並べる（1 2 / 3 4 / 5 6）。
     // 結果画面が出ている間だけ出す。行は下見の小窓と同じ（DraftCell。外す・入れ替え・取得は出さない）。
     // 選んだ曲を取っている間は、下見の「作成」と同じ帯で進み具合を出す。
     // Continue を押すところだけはゲームの公開のメソッドでは届かず、結果画面の非公開のボタン（_continueButton）を reflection で押す（PressContinue）。
@@ -20,79 +21,121 @@ namespace OctantPath.UI
     {
         // 板の寸法は中身から決める（余った高さが下に空かないように）。行は下見より高くして、カバーと次の行の間を空ける。
         // 説明の文は 1 行分の高さで上に揃える（折り返したときは下の余白にはみ出す）。上の余白は下より少し広くして、題が板の縁に寄らないようにする
-        // 余白（pad-*）は BSML が整数でしか読めない。小数を渡すと板の中身が丸ごと読めず、枠だけになった（2026-11-03）
+        // 余白（pad-*）は BSML が整数でしか読めない。小数を渡すと板の中身が丸ごと読めない
         private const int Pad = 2;
         private const int PadTop = 3;
         private const int PadBottom = 2;
         private const float Gap = 0.5f;
-        private const float InnerWidth = 80f;
+        // 1 列のときの列の幅と、2 列のときの 1 列の幅（2 列で 1 列と同じ幅にすると、板が横に広すぎた）
+        private const float ColumnWidth = 80f;
+        private const float WideColumnWidth = 60f;
+        // 2 列のときの列の間
+        private const float ColumnGap = 2f;
         private const float TitleHeight = 5f;
         private const float CellSize = 9f;
         private const int VisibleCells = 3;
         private const float ListHeight = VisibleCells * CellSize;
         private const float DetailHeight = 4f;
-        private const float ProgressWidth = InnerWidth;
-        // 題の行: < と > は押しやすいように広めの固定の幅、題はその間の固定の幅（手札の名前が変わっても < > が動かない）。
-        // 右端は絞り込みの切り替え（曲選択の上の板と同じ絵と色: 入は青い絵と下端の点、切は灰色の絵。地の枠は敷かない）。左にも同じ幅を空けて、題を板の中央に置く
-        // ArrowWidth と FilterWidth は見た目で合わせた値（FilterWidth は曲選択の上の板のマスの幅と同じ）
-        private const float ArrowWidth = 10f;
         private const float FilterWidth = 7.4f;
         // 絞り込みの絵の中心を、下の行の ▶ の中心（行の右端から 3.25 + 5.5 / 2。DraftCell）にそろえる右の空き
         private const float FilterRightPad = 3.25f + 5.5f / 2f - FilterWidth / 2f;
         private const float SideWidth = FilterWidth + FilterRightPad;
-        private const float HeadWidth = InnerWidth - 2 * ArrowWidth - 2 * SideWidth;
 
-        private static readonly UnityEngine.Vector2 PanelSize = new UnityEngine.Vector2(InnerWidth + 2 * Pad,
+        // 手札の一覧の幅と 1 行の高さ、縁から行までの空き
+        private const float HandsWidth = 36f;
+        private const float HandRowHeight = 5f;
+        private const float HandsPad = 1f;
+
+        private static float InnerWidthFor(int columns) => columns == 1 ? ColumnWidth : columns * WideColumnWidth + (columns - 1) * ColumnGap;
+
+        private static UnityEngine.Vector2 PanelSizeFor(int columns) => new UnityEngine.Vector2(InnerWidthFor(columns) + 2 * Pad,
             PadTop + PadBottom + TitleHeight + ListHeight + DetailHeight + Core.UI.Popups.ProgressHeight + 3 * Gap);
 
-        // 押せる場所。文字だけでなく、決まった幅と題の行の高さの枠全体で押下を受ける（透明な押せる絵を敷き、文字は押下を受けない）。
-        // 指し棒を当てると枠がうっすら明るくなる。文字の部品は id「<name>-text」、押せる絵は「<name>-area」
-        private static string Area(string name, string click, string hint, float width, string text, float fontSize, string align) =>
-            "<stack preferred-width='" + Core.UI.Popup.F(width) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'>" +
-            "<clickable-image id='" + name + "-area' on-click='" + click + "' hover-hint='" + hint + "' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
-            "<text id='" + name + "-text' text='" + text + "' font-size='" + Core.UI.Popup.F(fontSize) + "' align='" + align + "' word-wrapping='false' overflow-mode='Ellipsis'/>" +
+        // 題の行の押せる場所の横の余白。文字だけでなく、文字の幅にこれを足した枠全体で押下を受ける
+        private const float AreaPad = 3f;
+
+        // 「（手札）」の後ろの山形の絵とその間（HandArea の spacing と絵の幅）。中央にそろえるのは文字だけなので、
+        // 「次のおすすめ」の前にも同じ幅を空けて、山形の絵を数えずに「次のおすすめ（手札）」を板の中央に置く
+        private const float MarkSpacing = 0.5f;
+        private static float MarkSide => MarkSpacing + TitleHeight;
+
+        // 「次のおすすめ」と「（手札） ▾」。どちらも文字の幅に合わせた枠で、2 つ並べて板の中央に置く（手札の名前の長さで位置が動く）。
+        // 押下は枠全体で受ける（透明な押せる絵を敷き、文字と絵は押下を受けない）。指し棒を当てると枠がうっすら明るくなる。
+        // 外側（「次のおすすめ」の左、「▾」の右）に AreaPad の余白を取って押しやすくし、2 つの間は詰める
+        private static string TitleArea() =>
+            "<stack preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'>" +
+            "<clickable-image id='title-area' on-click='title-click' hover-hint='~title-hint' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
+            "<horizontal child-control-width='true' child-expand-width='false' child-align='MiddleRight' pad-left='" + Core.UI.Popup.F(AreaPad) + "' pad-right='0'>" +
+            "<text id='title-text' text='~title-text' font-size='3' align='Right' word-wrapping='false'/>" +
+            "</horizontal>" +
             "</stack>";
 
-        // < と >。左向きの山形の絵（> は左右に裏返す）。押せるのは枠全体
-        private static string ArrowArea(string name, string click) =>
-            "<stack preferred-width='" + Core.UI.Popup.F(ArrowWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'>" +
-            "<clickable-image id='" + name + "-area' on-click='" + click + "' hover-hint='~hand-hint' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
-            "<image id='" + name + "-mark' src='OctantPath.Icons.back.png' preserve-aspect='true'/>" +
+        // 「（手札） ▾」。手札の名前のすぐ右に山形の絵（back.png を下向きに回す）
+        private static string HandArea() =>
+            "<stack id='hand-box' preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'>" +
+            "<clickable-image id='hand-area' on-click='hand-click' hover-hint='~hand-hint' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
+            "<horizontal child-control-width='true' child-expand-width='false' child-align='MiddleLeft' spacing='" + Core.UI.Popup.F(MarkSpacing) + "' pad-left='1' pad-right='" + Core.UI.Popup.F(AreaPad) + "'>" +
+            "<text id='hand-text' text='~hand-text' font-size='3' align='Left' word-wrapping='false'/>" +
+            "<image id='hand-mark' src='OctantPath.Icons.back.png' preserve-aspect='true' preferred-width='" + Core.UI.Popup.F(TitleHeight) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + "'/>" +
+            "</horizontal>" +
             "</stack>";
 
         // 押せる絵の色。ふだんはほぼ透明（透明そのものだと押下を受けないことがあるので、わずかに色を残す）、指し棒を当てるとうっすら明るい
         private const string AreaColor = "#FFFFFF03";
         private const string AreaHighlight = "#FFFFFF1A";
 
-        private static readonly string Bsml = @"<bg>
+        // 手札の一覧の地の色（下の行が透けないように、ほぼ不透明）
+        private const string HandsColor = "#1E1E1EF5";
+
+        private static string List(string id, string contents, float width) =>
+            "<custom-list id='" + id + "' active='~list-visible' contents='" + contents + "' select-cell='select-cell' visible-cells='" + VisibleCells + "' cell-size='" + Core.UI.Popup.F(CellSize) + "' clickable-cells='true' list-width='" + Core.UI.Popup.F(width) + "' list-height='" + Core.UI.Popup.F(ListHeight) + "' preferred-width='" + Core.UI.Popup.F(width) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'>
+        " + DraftCell.PlayOnlyTemplate + @"
+      </custom-list>";
+
+        private static string Markup(int columns)
+        {
+            var inner = InnerWidthFor(columns);
+            // 「次のおすすめ（手札）」の文字を、左右に絞り込みの絵の幅を空けた残りの中央に置く（= 板の中央。山形の絵は数えない）
+            var middle = inner - 2 * SideWidth;
+            var lists = columns == 1 ? List("list", "cells", ColumnWidth)
+                : "<horizontal active='~list-visible' preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + "' spacing='" + Core.UI.Popup.F(ColumnGap) + "' child-control-width='true' child-expand-width='false' child-align='MiddleCenter'>" +
+                  List("list", "cells", WideColumnWidth) + List("list-right", "cells-right", WideColumnWidth) + "</horizontal>";
+            // 手札の一覧は題の行のすぐ下から、曲の行に重ねて開く
+            var handsPlace = "pivot-y='1' anchor-pos-y='" + Core.UI.Popup.F(-(PadTop + TitleHeight)) + "'";
+            return @"<bg>
   <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter' spacing='" + Core.UI.Popup.F(Gap) + "' pad-left='" + Core.UI.Popup.F(Pad) + "' pad-right='" + Core.UI.Popup.F(Pad) + "' pad-top='" + Core.UI.Popup.F(PadTop) + "' pad-bottom='" + Core.UI.Popup.F(PadBottom) + @"'>
-    <horizontal preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"' child-control-width='true' child-expand-width='false' child-align='MiddleCenter'>
+    <horizontal preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"' child-control-width='true' child-expand-width='false' child-align='MiddleCenter'>
       <horizontal preferred-width='" + Core.UI.Popup.F(SideWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
-      " + ArrowArea("previous", "previous-click") + @"
-      " + Area("title", "title-click", "~title-hint", HeadWidth, "~title-text", 3f, "Center") + @"
-      " + ArrowArea("next", "next-click") + @"
+      <horizontal preferred-width='" + Core.UI.Popup.F(middle) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"' child-control-width='true' child-expand-width='false' child-align='MiddleCenter'>
+        <horizontal preferred-width='" + Core.UI.Popup.F(MarkSide) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
+        " + TitleArea() + @"
+        " + HandArea() + @"
+      </horizontal>
       <stack preferred-width='" + Core.UI.Popup.F(FilterWidth) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'>
         <clickable-image id='filter-icon' src='OctantPath.Icons.filter.png' on-click='filter-click' preserve-aspect='true' hover-hint='-'/>
         <image id='filter-dot' src='OctantPath.Icons.dot.png' preserve-aspect='true'/>
       </stack>
       <horizontal preferred-width='" + Core.UI.Popup.F(FilterRightPad) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
     </horizontal>
-    <text text='~notice-text' active='~notice-visible' font-size='3' color='#BBBBBB' align='Center' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'/>
-    <custom-list id='list' active='~list-visible' contents='cells' select-cell='select-cell' visible-cells='" + VisibleCells + "' cell-size='" + Core.UI.Popup.F(CellSize) + "' clickable-cells='true' list-width='" + Core.UI.Popup.F(InnerWidth) + "' list-height='" + Core.UI.Popup.F(ListHeight) + "' preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'>
-      " + DraftCell.PlayOnlyTemplate + @"
-    </custom-list>
-    <text text='~detail-text' font-size='2.4' color='#BBBBBB' align='Top' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(InnerWidth) + "' preferred-height='" + Core.UI.Popup.F(DetailHeight) + @"'/>
-    <horizontal id='progress-track' bg='round-rect-panel' bg-color='" + Core.UI.Popups.ProgressTrackColor + @"' preferred-width='" + Core.UI.Popup.F(ProgressWidth) + @"' preferred-height='" + Core.UI.Popup.F(Core.UI.Popups.ProgressHeight) + @"' child-align='MiddleLeft' child-expand-width='false' child-control-width='true'>
+    <text text='~notice-text' active='~notice-visible' font-size='3' color='#BBBBBB' align='Center' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'/>
+    " + lists + @"
+    <text text='~detail-text' font-size='2.4' color='#BBBBBB' align='Top' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(DetailHeight) + @"'/>
+    <horizontal id='progress-track' bg='round-rect-panel' bg-color='" + Core.UI.Popups.ProgressTrackColor + @"' preferred-width='" + Core.UI.Popup.F(inner) + @"' preferred-height='" + Core.UI.Popup.F(Core.UI.Popups.ProgressHeight) + @"' child-align='MiddleLeft' child-expand-width='false' child-control-width='true'>
       <horizontal id='progress-fill' bg='round-rect-panel' bg-color='" + Core.UI.Popups.ProgressFillColor + @"' preferred-width='0' preferred-height='" + Core.UI.Popup.F(Core.UI.Popups.ProgressHeight) + @"'/>
     </horizontal>
   </vertical>
+  <clickable-image id='hands-catcher' on-click='hands-close' anchor-min-x='0' anchor-max-x='1' anchor-min-y='0' anchor-max-y='1' size-delta-x='0' size-delta-y='0' default-color='" + AreaColor + "' highlight-color='" + AreaColor + @"'/>
+  <bg id='hands' bg='round-rect-panel' bg-color='" + HandsColor + @"' anchor-min-x='0.5' anchor-max-x='0.5' anchor-min-y='1' anchor-max-y='1' pivot-x='0' anchor-pos-x='0' " + handsPlace + " size-delta-x='" + Core.UI.Popup.F(HandsWidth) + @"' size-delta-y='" + Core.UI.Popup.F(HandRowHeight) + @"'/>
 </bg>";
-
+        }
 
         private readonly Action<RecommendationItem> _chosen;
         private readonly Action<RecommendationItem> _previewed;
         private readonly Action _again;
-        private readonly Action<int> _cycle;
+        private readonly Action<string> _pickHand;
+        private readonly Func<List<(string Id, string Label)>> _hands;
+        private readonly Func<string> _currentHand;
+        private readonly Func<int> _count;
         private readonly Action _toggleFilters;
         private readonly Func<bool> _filtersOn;
         private readonly Func<string> _filtersHint;
@@ -121,8 +164,21 @@ namespace OctantPath.UI
         [UIComponent("list")]
         private CustomCellListTableData _list;
 
-        [UIValue("cells")]
+        // 板に出している行（2 列のときは両方の列）。左の列と右の列に分けて渡す
         private List<object> _cells = new List<object>();
+
+        [UIValue("cells")]
+        private List<object> _leftCells = new List<object>();
+
+        [UIValue("cells-right")]
+        private List<object> _rightCells = new List<object>();
+
+        [UIComponent("list-right")]
+        private CustomCellListTableData _rightList;
+
+        // 板を作ったときの列の数（設定が変わったら板を作り直す）
+        private int _columns;
+        private UnityEngine.Vector2 _panelSize;
 
         [UIObject("progress-track")]
         private UnityEngine.GameObject _progressTrack;
@@ -143,11 +199,15 @@ namespace OctantPath.UI
         // 置き場所は曲選択の板と同じ: baseOf はその板の下の縁（まだなければ null で、そのときは結果画面のすぐ上）。
         // 板は結果画面のすぐ上に固定する。曲選択の板とは結びつけない（曲選択の板を小さくしたので、そろえる意味がなくなった。2026-11-03）
         // previewed は行を押して試聴を流したとき（並びを出すたびに 1 曲 1 回）、again は題を押したとき（別の曲に入れ替える）。
-        // cycle は手札の名前か ‹ › を押したとき（+1 で次、-1 で前の手札にする）、toggleFilters は右端の切り替えを押したとき。
+        // hands は手札の一覧に出す手札（id と名前、並べる順）、currentHand は今の手札の id、pickHand は一覧で手札を押したとき。
+        // count は出す曲の数（6 なら 2 列）。toggleFilters は右端の切り替えを押したとき。
         // filtersOn はその切り替えが入か、filtersHint は切り替えに指し棒を当てたときの説明（効いている絞り込み）
-        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Action<int> cycle, Action toggleFilters, Func<bool> filtersOn, Func<string> filtersHint, Func<float> scale, Func<double> opacity)
+        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Func<List<(string Id, string Label)>> hands, Func<string> currentHand, Action<string> pickHand, Func<int> count, Action toggleFilters, Func<bool> filtersOn, Func<string> filtersHint, Func<float> scale, Func<double> opacity)
         {
-            _cycle = cycle;
+            _hands = hands;
+            _currentHand = currentHand;
+            _pickHand = pickHand;
+            _count = count;
             _toggleFilters = toggleFilters;
             _filtersOn = filtersOn;
             _filtersHint = filtersHint;
@@ -164,13 +224,18 @@ namespace OctantPath.UI
         // いま出している（出そうとしている）おすすめが items か。次に遊び始めると空に替わる
         public bool Holds(List<RecommendationItem> items) => _items == items;
 
-        // 「Up next（手札の名前）」。手札が決まっていなければ「Up next」だけ
+        // 「次のおすすめ」（押すと入れ替え）
         [UIValue("title-text")]
-        public string TitleText => string.IsNullOrEmpty(_title) ? Lang.T("next.titlePlain") : Lang.T("next.title", new { preset = _title });
+        public string TitleText => Lang.T("next.titlePlain");
+
+        // 「（手札の名前）」。手札が決まっていなければ空（山形の絵だけ）
+        [UIValue("hand-text")]
+        public string HandText => string.IsNullOrEmpty(_title) ? "" : Lang.T("next.hand", new { preset = _title });
 
         [UIAction("filter-click")]
         private void FilterClick()
         {
+            CloseHands();
             _toggleFilters();
             ShowFilterSwitch();
         }
@@ -178,26 +243,29 @@ namespace OctantPath.UI
         [UIValue("hand-hint")]
         public string HandHint => Lang.T("next.handHint");
 
-        [UIAction("previous-click")]
-        private void PreviousClick() => _cycle(-1);
-
-        [UIAction("next-click")]
-        private void NextClick() => _cycle(1);
-
         [UIComponent("filter-icon")]
         private ClickableImage _filterIcon;
 
         [UIComponent("filter-dot")]
         private HMUI.ImageView _filterDot;
 
-        [UIComponent("previous-mark")]
-        private HMUI.ImageView _previousMark;
-
         [UIComponent("title-text")]
         private TMPro.TextMeshProUGUI _titleText;
 
-        [UIComponent("next-mark")]
-        private HMUI.ImageView _nextMark;
+        [UIComponent("hand-text")]
+        private TMPro.TextMeshProUGUI _handText;
+
+        [UIComponent("hand-mark")]
+        private HMUI.ImageView _handMark;
+
+        [UIObject("hand-box")]
+        private UnityEngine.GameObject _handBox;
+
+        [UIObject("hands")]
+        private UnityEngine.GameObject _handsBox;
+
+        [UIObject("hands-catcher")]
+        private UnityEngine.GameObject _handsCatcher;
 
         // 山形の絵の大きさ（枠の高さに対する割合）。見た目で合わせた値
         private const float MarkScale = 0.7f;
@@ -205,19 +273,133 @@ namespace OctantPath.UI
         // 文字と山形の絵は押下を受けない（下の押せる絵が受ける）
         private void LetTextsPassClicks()
         {
-            foreach (var graphic in new UnityEngine.UI.Graphic[] { _previousMark, _titleText, _nextMark })
+            foreach (var graphic in new UnityEngine.UI.Graphic[] { _titleText, _handText, _handMark })
             {
                 if (graphic != null)
                 {
                     graphic.raycastTarget = false;
                 }
             }
-            // 山形の絵は枠の高さの半分ほどにして、> は左右に裏返す
-            foreach (var mark in new[] { _previousMark, _nextMark })
+            // 山形の絵（左向き）を、一覧の開く下向きに回す
+            if (_handMark != null)
             {
-                if (mark != null)
+                _handMark.rectTransform.localScale = new UnityEngine.Vector3(MarkScale, MarkScale, 1f);
+                _handMark.rectTransform.localRotation = UnityEngine.Quaternion.Euler(0f, 0f, 90f);
+            }
+        }
+
+        // 「（手札） ▾」を押した: 手札の一覧を開く（開いていれば閉じる）
+        [UIAction("hand-click")]
+        private void HandClick()
+        {
+            if (_handsBox == null)
+            {
+                return;
+            }
+            if (_handsBox.activeSelf)
+            {
+                CloseHands();
+                return;
+            }
+            OpenHands();
+        }
+
+        // 一覧の外（板の上）を押した: 閉じるだけ
+        [UIAction("hands-close")]
+        private void HandsCatcherClick() => CloseHands();
+
+        private void OpenHands()
+        {
+            foreach (UnityEngine.Transform child in _handsBox.transform)
+            {
+                UnityEngine.Object.Destroy(child.gameObject);
+            }
+            var hands = _hands();
+            var current = _currentHand();
+            // 板の外は描かれない（見切れる）ので、題の行の下から板の下の縁までに収まる行の数で折り返し、列を増やす。
+            // 列は上から下へ埋め、列ごとの行の数はそろえる。列の幅は板の幅に収まるまで縮める（長い名前は … で切る）
+            var panel = PanelSizeFor(_columns);
+            var maxRows = Math.Max(1, (int)Math.Floor((panel.y - PadTop - TitleHeight - PadBottom - 2 * HandsPad) / HandRowHeight));
+            var columns = Math.Max(1, (hands.Count + maxRows - 1) / maxRows);
+            var rows = Math.Max(1, (hands.Count + columns - 1) / columns);
+            var columnWidth = Math.Min(HandsWidth, (panel.x - 2 * Pad - 2 * HandsPad) / columns);
+            for (var i = 0; i < hands.Count; i++)
+            {
+                var row = new HandRow(hands[i].Id, hands[i].Label, PickHand);
+                BeatSaberMarkupLanguage.BSMLParser.Instance.Parse(
+                    "<stack anchor-min-x='0' anchor-max-x='0' anchor-min-y='1' anchor-max-y='1' pivot-x='0' pivot-y='1' anchor-pos-x='" + Core.UI.Popup.F(HandsPad + i / rows * columnWidth) +
+                    "' anchor-pos-y='" + Core.UI.Popup.F(-(HandsPad + i % rows * HandRowHeight)) +
+                    "' size-delta-x='" + Core.UI.Popup.F(columnWidth) + "' size-delta-y='" + Core.UI.Popup.F(HandRowHeight) + "'>" +
+                    "<clickable-image on-click='pick' default-color='" + AreaColor + "' highlight-color='" + AreaHighlight + "'/>" +
+                    "<text id='label' text='~label' font-size='3' align='Left' word-wrapping='false' overflow-mode='Ellipsis'/>" +
+                    "</stack>", _handsBox, row);
+                row.Paint(hands[i].Id == current);
+            }
+            var rect = (UnityEngine.RectTransform)_handsBox.transform;
+            var width = columns * columnWidth + 2 * HandsPad;
+            rect.sizeDelta = new UnityEngine.Vector2(width, rows * HandRowHeight + 2 * HandsPad);
+            // 「（手札） ▾」は手札の名前の長さで動くので、一覧の左端を開くたびにその左端にそろえる。板の右の縁を越えるなら左へずらす
+            if (_handBox != null && rect.parent is UnityEngine.RectTransform parent)
+            {
+                var corners = new UnityEngine.Vector3[4];
+                ((UnityEngine.RectTransform)_handBox.transform).GetWorldCorners(corners);
+                var left = parent.InverseTransformPoint(corners[0]).x;
+                left = Math.Max(parent.rect.xMin + Pad, Math.Min(left, parent.rect.xMax - Pad - width));
+                rect.anchoredPosition = new UnityEngine.Vector2(left - parent.rect.center.x, rect.anchoredPosition.y);
+            }
+            _handsCatcher.SetActive(true);
+            _handsBox.SetActive(true);
+        }
+
+        private void CloseHands()
+        {
+            if (_handsBox != null)
+            {
+                _handsBox.SetActive(false);
+            }
+            if (_handsCatcher != null)
+            {
+                _handsCatcher.SetActive(false);
+            }
+        }
+
+        private void PickHand(string id)
+        {
+            CloseHands();
+            if (id != _currentHand())
+            {
+                _pickHand(id);
+            }
+        }
+
+        // 手札の一覧の 1 行。押すとその手札に替える。今の手札は青い字
+        private sealed class HandRow
+        {
+            private readonly string _id;
+            private readonly Action<string> _picked;
+
+            public HandRow(string id, string label, Action<string> picked)
+            {
+                _id = id;
+                _picked = picked;
+                Label = " " + label;
+            }
+
+            [UIValue("label")]
+            public string Label { get; }
+
+            [UIComponent("label")]
+            private TMPro.TextMeshProUGUI _text;
+
+            [UIAction("pick")]
+            private void Pick() => _picked(_id);
+
+            public void Paint(bool current)
+            {
+                if (_text != null)
                 {
-                    mark.rectTransform.localScale = new UnityEngine.Vector3(mark == _nextMark ? -MarkScale : MarkScale, MarkScale, 1f);
+                    _text.raycastTarget = false;
+                    _text.color = current ? RecommendationTab.TileOnText : UnityEngine.Color.white;
                 }
             }
         }
@@ -269,6 +451,8 @@ namespace OctantPath.UI
         // hand は題の後ろに括弧で出す手札の名前（空なら出さない）
         public void Show(string hand, List<RecommendationItem> items, string detail)
         {
+            CloseHands();
+            RebuildIfColumnsChanged();
             _loading = false;
             SetNotice(null);
             _title = hand;
@@ -279,7 +463,7 @@ namespace OctantPath.UI
             _smooth.Stop();
             _detail = detail ?? "";
             Fill();
-            NotifyPropertyChanged(nameof(TitleText));
+            NotifyPropertyChanged(nameof(HandText));
             NotifyPropertyChanged(nameof(DetailText));
             ShowFilterSwitch();
         }
@@ -399,6 +583,10 @@ namespace OctantPath.UI
                     // 曲選択の板を動かしたかもしれないので、出すたびに置き直す
                     Place();
                 }
+                if (!show)
+                {
+                    CloseHands();
+                }
                 _panel.gameObject.SetActive(show);
                 Plugin.Log.Debug($"[results] panel {(show ? "shown" : "hidden")}");
                 if (!show && _previewing)
@@ -446,7 +634,7 @@ namespace OctantPath.UI
             }
             _trackShown = _smooth.Visible;
             _progressTrack.SetActive(_trackShown);
-            PanelLook.SetFill(_progressFill, _smooth.Shown, ProgressWidth);
+            PanelLook.SetFill(_progressFill, _smooth.Shown, InnerWidthFor(_columns));
         }
 
         // 取り終えてから帯を埋め終わるまでのおよその時間（目安の時間から引く）
@@ -470,7 +658,7 @@ namespace OctantPath.UI
         }
 
         // 結果画面のすぐ上
-        private (UnityEngine.Vector3 Position, UnityEngine.Quaternion Rotation, float Radius) Where() => PanelLook.Above(_results.screen, PanelSize.y * _scale());
+        private (UnityEngine.Vector3 Position, UnityEngine.Quaternion Rotation, float Radius) Where() => PanelLook.Above(_results.screen, PanelSizeFor(1).y * _scale());
 
         private void Place()
         {
@@ -492,14 +680,16 @@ namespace OctantPath.UI
             var rect = (UnityEngine.RectTransform)_results.screen.transform;
             var panelScale = _scale();
             var (position, rotation, radius) = Where();
-            _panel = BeatSaberMarkupLanguage.FloatingScreen.FloatingScreen.CreateFloatingScreen(PanelSize, false, position, rotation, radius, true);
+            _columns = ColumnsWanted();
+            _panelSize = PanelSizeFor(_columns);
+            _panel = BeatSaberMarkupLanguage.FloatingScreen.FloatingScreen.CreateFloatingScreen(_panelSize, false, position, rotation, radius, true);
             _panel.name = "OctantPathResults";
             PanelLook.MakeTranslucent(_panel, _opacity());
             _panel.transform.localScale = UnityEngine.Vector3.one * panelScale;
             // 読めなかったら枠だけが残り続けるので、板ごと消す（2026-11-03 に余白の小数で起きた）
             try
             {
-                BeatSaberMarkupLanguage.BSMLParser.Instance.Parse(Lang.Fill(Bsml), _panel.gameObject, this);
+                BeatSaberMarkupLanguage.BSMLParser.Instance.Parse(Lang.Fill(Markup(_columns)), _panel.gameObject, this);
             }
             catch
             {
@@ -510,10 +700,32 @@ namespace OctantPath.UI
             PanelLook.Brighten(_progressTrack);
             PanelLook.Brighten(_progressFill);
             LetTextsPassClicks();
+            CloseHands();
             ShowFilterSwitch();
             _panel.gameObject.SetActive(false);
             Fill();
             Plugin.Log.Debug($"[results] panel created at {position} (results screen at {rect.position})");
+        }
+
+        // 6 曲なら 2 列、ほかは 1 列
+        private int ColumnsWanted() => _count() >= 6 ? 2 : 1;
+
+        // 設定で曲の数を変えたら、次に出すときに板を作り直す（板の幅と列の数は作るときに決まる）
+        private void RebuildIfColumnsChanged()
+        {
+            if (_panel == null || ColumnsWanted() == _columns)
+            {
+                return;
+            }
+            Destroy();
+            _panel = null;
+            _list = null;
+            _rightList = null;
+            _progressTrack = null;
+            _progressFill = null;
+            _handsBox = null;
+            _handBox = null;
+            _handsCatcher = null;
         }
 
         private void Fill()
@@ -525,14 +737,32 @@ namespace OctantPath.UI
             var actions = new DraftCell.Actions { Play = item => _chosen(item), PlayHint = "next.playHint" };
             _playCounts.Refresh();
             _cells = _items.Select(i => (object)new DraftCell(i, i == _chosenItem, false, true, State, _covers, actions, _playCounts.Of(i.Hash))).ToList();
-            _list.Data = _cells;
-            _list.TableView.ReloadData();
-            _list.TableView.ClearSelection();
+            if (_rightList == null)
+            {
+                _leftCells = _cells;
+                _rightCells = new List<object>();
+            }
+            else
+            {
+                // 左から右へ、上の段から
+                _leftCells = _cells.Where((c, i) => i % 2 == 0).ToList();
+                _rightCells = _cells.Where((c, i) => i % 2 == 1).ToList();
+            }
+            foreach (var (list, cells) in new[] { (_list, _leftCells), (_rightList, _rightCells) })
+            {
+                if (list == null)
+                {
+                    continue;
+                }
+                list.Data = cells;
+                list.TableView.ReloadData();
+                list.TableView.ClearSelection();
+            }
             _trackShown = !_smooth.Visible;
             ShowProgress();
         }
 
-        private static string State(RecommendationItem item) => item.Installed ? "" : "  " + Lang.T("item.notFetchedPick");
+        private static string State(RecommendationItem item) => item.Installed ? "" : "  " + Lang.T("item.notFetched");
 
         // custom-list は選んだ行のデータ（DraftCell）を渡してくる。押した行は試聴だけを流す（次の曲にするのは行の ▶）
         // 選んだ見た目は MarkChosen で出すので、一覧そのものの選択は戻す（受け付けなかった行が選ばれたままにならないように）

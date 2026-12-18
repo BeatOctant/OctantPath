@@ -11,6 +11,8 @@
   <dropdown-list-setting id='shortcut-2' text='~shortcut-2-text' value='shortcut-2' options='shortcut-options' apply-on-change='true' formatter='shortcut-format' hover-hint='~shortcut-hint'/>
   <increment-setting text='~mix-draft-count-text' value='mix-draft-count' min='1' max='20' increment='1' integer-only='true' apply-on-change='true'
                      hover-hint='~mix-draft-count-hint'/>
+  <increment-setting text='~up-next-count-text' value='up-next-count' min='3' max='6' increment='3' integer-only='true' apply-on-change='true'
+                     hover-hint='~up-next-count-hint'/>
   <bool-setting text='~auto-download-text' value='auto-download' apply-on-change='true' hover-hint='~auto-download-hint'/>
   <increment-setting text='~mix-prefetch-count-text' value='mix-prefetch-count' min='0' max='10' increment='1' integer-only='true' apply-on-change='true'
                      hover-hint='~mix-prefetch-count-hint'/>

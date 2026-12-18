@@ -223,6 +223,10 @@ namespace OctantPath.Core.Settings
         [JsonProperty("upNextFilters")]
         public bool UpNextFilters { get; set; }
 
+        // 結果画面の Up next に出す曲の数。6 なら 2 列に 6 曲、ほかは 1 列に 3 曲
+        [JsonProperty("upNextCount")]
+        public int UpNextCount { get; set; }
+
         // 推薦の板（曲選択と結果画面の上）の大きさ。BSML の浮かぶ画面の標準（1）に対する倍率
         [JsonProperty("recommendationPanelScale")]
         public double RecommendationPanelScale { get; set; }
