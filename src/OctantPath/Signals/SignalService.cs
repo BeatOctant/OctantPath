@@ -111,6 +111,31 @@ namespace OctantPath.Signals
             return liked;
         }
 
+        // 記録に書けるか（二重起動の 2 つ目や、記録が読めなかったときは書かない）
+        public bool CanRecord => !_stopped && _log != null;
+
+        // 譜面の今の Good・Bad（まだ正本に書いていないものも含める）。印がないか外したなら null
+        public string Rating(string hash, string characteristic, string difficulty) =>
+            Ratings.Last((_log?.Events ?? Enumerable.Empty<SignalEvent>()).Concat(_pending), hash, characteristic, difficulty);
+
+        // どれか 1 つの譜面に今 Good が付いているマップ（まだ正本に書いていないものも含める）
+        public HashSet<string> GoodMaps() =>
+            Ratings.GoodMaps((_log?.Events ?? Enumerable.Empty<SignalEvent>()).Concat(_pending));
+
+        // 結果画面の Good・Bad。value は good・bad・none（外した）
+        public void RecordRating(string hash, string characteristic, string difficulty, string value)
+        {
+            Record(new SignalEvent
+            {
+                Type = SignalTypes.Rating,
+                Hash = MapHash.Normalize(hash),
+                Characteristic = characteristic,
+                Difficulty = difficulty,
+                Value = value,
+                At = DateTime.UtcNow,
+            });
+        }
+
         // 推薦のその後の出来事（shown、downloaded など）
         public void RecordRecommendation(string requestId, string preset, string hand, string hash, string characteristic, string difficulty, string stage)
         {
@@ -212,11 +237,11 @@ namespace OctantPath.Signals
 
         private static SignalEvent PlayEvent(StandardLevelScenesTransitionSetupDataSO setupData, LevelCompletionResults results)
         {
-            if (results == null || setupData.practiceSettings != null)
+            if (results == null)
             {
-                // 練習モードは今は送らない（契約3）
                 return null;
             }
+            var practice = setupData.practiceSettings;
             var key = setupData.beatmapKey;
             var hash = LevelIds.Hash(key.levelId);
             var result = PlayResults.From(results.levelEndStateType.ToString(), results.levelEndAction.ToString());
@@ -226,7 +251,8 @@ namespace OctantPath.Signals
             }
             var e = new SignalEvent
             {
-                Type = SignalTypes.Play,
+                // 練習モードは普通のプレイと分けて記録する（OctantPath 法 4.6）
+                Type = practice != null ? SignalTypes.PracticePlay : SignalTypes.Play,
                 Hash = hash,
                 Characteristic = key.beatmapCharacteristic.serializedName,
                 Difficulty = key.difficulty.ToString(),
@@ -234,7 +260,16 @@ namespace OctantPath.Signals
                 Modifiers = Modifiers(results.gameplayModifiers ?? setupData.gameplayModifiers),
                 At = DateTime.UtcNow,
             };
-            if (result == PlayResults.Clear || result == PlayResults.Fail)
+            if (practice != null)
+            {
+                // 途中から始めた練習の精度は、譜面全体の最大スコアで割っても意味を持たないので記録しない
+                e.Practice = new PracticeSettingsRecord
+                {
+                    StartSongTime = Math.Round(practice.startSongTime, 3),
+                    Speed = Math.Round(practice.songSpeedMul, 3),
+                };
+            }
+            else if (result == PlayResults.Clear || result == PlayResults.Fail)
             {
                 e.Accuracy = Accuracy(setupData, results);
             }

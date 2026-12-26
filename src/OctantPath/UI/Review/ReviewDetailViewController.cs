@@ -220,6 +220,19 @@ namespace OctantPath.UI.Review
                 (Lang.T("review.last"), Day(song.Last)),
                 (Lang.T("review.plays"), Lang.T("review.songPlays", new { plays = song.PlayCount, clears = song.Clears })),
             };
+            var breakdown = new List<string>();
+            if (song.ModifiedCount > 0)
+            {
+                breakdown.Add(Lang.T("review.breakdownModified", new { count = song.ModifiedCount }));
+            }
+            if (song.PracticeCount > 0)
+            {
+                breakdown.Add(Lang.T("review.breakdownPractice", new { count = song.PracticeCount }));
+            }
+            if (breakdown.Count > 0)
+            {
+                facts.Add(("", string.Join(Lang.T("common.listSeparator"), breakdown)));
+            }
             if (song.AccuracyGrew)
             {
                 facts.Add((Lang.T("review.accuracy"), Lang.T("review.accuracyGrew", new { first = Percent(song.FirstClearAccuracy.Value), best = Percent(song.BestClearAccuracy.Value) })));

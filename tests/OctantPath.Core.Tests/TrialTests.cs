@@ -39,6 +39,23 @@ namespace OctantPath.Core.Tests
             Assert.Equal(TrialDecision.Delete, Policy(votes: new Dictionary<string, string> { [H] = SignalTypes.Downvote }).Decide(Map()).Decision);
         }
 
+        private static SignalEvent Rating(string difficulty, string value) =>
+            new SignalEvent { Type = SignalTypes.Rating, Hash = H, Characteristic = "Standard", Difficulty = difficulty, Value = value, At = Acquired.AddHours(1) };
+
+        [Fact]
+        public void AnyChartWithGoodNowMakesTheMapLiked()
+        {
+            Assert.Equal(new[] { H }, Ratings.GoodMaps(new[] { Rating("Hard", Ratings.Bad), Rating("Expert", Ratings.Good) }));
+            Assert.Equal(TrialDecision.Keep, Policy(liked: Ratings.GoodMaps(new[] { Rating("Expert", Ratings.Good) })).Decide(Map()).Decision);
+        }
+
+        [Fact]
+        public void AGoodThatWasTakenOffOrTurnedBadDoesNotCount()
+        {
+            Assert.Empty(Ratings.GoodMaps(new[] { Rating("Expert", Ratings.Good), Rating("Expert", Ratings.None) }));
+            Assert.Empty(Ratings.GoodMaps(new[] { Rating("Expert", Ratings.Good), Rating("Expert", Ratings.Bad) }));
+        }
+
         [Fact]
         public void CountsOnlyClearsAndFailsAfterAcquiring()
         {
@@ -451,6 +468,17 @@ namespace OctantPath.Core.Tests
             Run();
             Assert.True(Directory.Exists(MapFolder));
             Assert.Equal(MapStates.Trial, Ledger().State);
+        }
+
+        [Fact]
+        public void KeepsAMapPlayedInPracticeMode()
+        {
+            _settings.KeepMinPlays = 2;
+            // 練習は途中でやめても数える
+            var practice = new[] { PlayResults.Quit, PlayResults.Restart }.Select(result => new SignalEvent { Type = SignalTypes.PracticePlay, Hash = _hash, Characteristic = "Standard", Difficulty = "Expert", Result = result, At = DateTime.UtcNow });
+            SignalLog.Open(_paths.Root, out _).Append(practice);
+            Run();
+            Assert.Equal(MapStates.Kept, Ledger().State);
         }
 
         [Fact]

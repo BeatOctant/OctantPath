@@ -68,9 +68,11 @@ namespace OctantPath.Core.Trials
                 lastVotes[pair.Key] = pair.Value;
             }
             // お気に入りは、signal の正本とゲームの PlayerData の両方を見る（signal に書けなかったお気に入りも守る。OctantPath 法 3.4・3.5）
+            // どれかの譜面に今 Good が付いているマップも好意の印として守る
             var liked = signals.Liked();
             liked.UnionWith(favorites);
-            var policy = new TrialPolicy(liked, lastVotes, signals.Events.Where(e => e.Type == SignalTypes.Play).ToList(), launchDays, _settings.KeepMinPlays, _settings.TrialExpiryLaunchDays);
+            liked.UnionWith(Ratings.GoodMaps(signals.Events));
+            var policy = new TrialPolicy(liked, lastVotes, signals.Events.Where(e => SignalTypes.IsPlay(e.Type)).ToList(), launchDays, _settings.KeepMinPlays, _settings.TrialExpiryLaunchDays);
 
             var decisions = ledger.Maps.Where(m => m.State == MapStates.Trial).OrderBy(m => m.AcquiredAt).Select(m => (Map: m, Result: policy.Decide(m))).ToList();
 

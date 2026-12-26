@@ -52,6 +52,7 @@ namespace OctantPath.UI
         private readonly SettingsMenu _settingsMenu;
         private readonly TrialLamp _trialLamp;
         private readonly PlayCounts _playCounts;
+        private readonly OwnMarkLookup _marks;
 
         // 板を作ったときの画面（曲選択か OctantPath の設定ページ）。置き直すときの最初の位置はこの画面のすぐ上
         private HMUI.Screen _panelScreen;
@@ -635,7 +636,8 @@ namespace OctantPath.UI
             var items = _draft != null ? _draft.Picked.ToList() : new List<RecommendationItem>();
             var actions = new DraftCell.Actions { Swap = ReplaceItem, Discard = DiscardItem, Play = PlayDraftItem };
             _playCounts.Refresh();
-            _draftCells = items.Select(i => (object)new DraftCell(i, i == _draftSelected, !_busy, CanPlayDraft(i), DraftState, _covers, actions, _playCounts.Of(i.Hash))).ToList();
+            _marks.Refresh();
+            _draftCells = items.Select(i => (object)new DraftCell(i, i == _draftSelected, !_busy, CanPlayDraft(i), DraftState, _covers, actions, _playCounts.Of(i.Hash), _marks.Of(i))).ToList();
             // 一番下に「曲を足す」の行（並べられる上限までは出す。入れ替え用が尽きていれば、押したときに追加を受け取る）
             if (_draft != null && !_draft.Full)
             {
@@ -707,6 +709,13 @@ namespace OctantPath.UI
         private RecommendationItem _selected;
         private string _lastPlayedHash;
         private ChartRef _lastPlayedChart;
+        private string _lastPlayedTitle;
+        // 結果画面の今の曲（Good・Bad を付ける譜面）。カスタム曲でなければ null
+        private ChartRef _ratingChart;
+        // 結果画面のお気に入りの曲（いま遊び終えた曲）と、遊び終えたときに覚えた曲
+        private BeatmapLevel _favoriteLevel;
+        private BeatmapLevel _lastPlayedLevel;
+        private readonly PlayerDataModel _playerDataModel;
         // 普通のプレイ（StandardLevel）を始めて、まだ結果画面のおすすめを出していない。カスタム曲でなくても立てる（出せないと見せるため）
         private bool _resultsPending;
         // 最後に始めた曲が、ミックスのプレイリストを表示している中で始めたミックスの曲なら、その曲（ほかは null）。
@@ -738,8 +747,10 @@ namespace OctantPath.UI
         [UIComponent("list")]
         private CustomListTableData _list;
 
-        public RecommendationTab(RecommendationService recommendations, DownloadService downloads, [InjectOptional] StandardLevelDetailViewController levelDetail, ConnectionService connection, CoverCache covers, Signals.SignalService signals, Trials.TrialService trials, Installers.SettingsHolder settingsHolder, PreviewPlayer preview, PanelPlacement placement, GameScenesManager gameScenesManager, PlaylistSync playlist, SettingsMenu settingsMenu, TrialLamp trialLamp, OctantPathFlowCoordinator flowCoordinator, PlayCounts playCounts)
+        public RecommendationTab(RecommendationService recommendations, DownloadService downloads, [InjectOptional] StandardLevelDetailViewController levelDetail, ConnectionService connection, CoverCache covers, Signals.SignalService signals, Trials.TrialService trials, Installers.SettingsHolder settingsHolder, PreviewPlayer preview, PanelPlacement placement, GameScenesManager gameScenesManager, PlaylistSync playlist, SettingsMenu settingsMenu, TrialLamp trialLamp, OctantPathFlowCoordinator flowCoordinator, PlayCounts playCounts, OwnMarkLookup marks, PlayerDataModel playerDataModel)
         {
+            _marks = marks;
+            _playerDataModel = playerDataModel;
             _playCounts = playCounts;
             _flowCoordinator = flowCoordinator;
             _settingsMenu = settingsMenu;
@@ -756,7 +767,7 @@ namespace OctantPath.UI
             _downloads = downloads;
             _levelDetail = levelDetail;
             _connection = connection;
-            _resultsPanel = new ResultsPanel(covers, preview, playCounts, ChooseFromResults, PreviewedFromResults, () => _ = ShowOtherResultsAsync(), () => ResultsPresets().Select(p => (p.Id, p.Label)).ToList(), () => ResultsPreset()?.Id, id => _ = PickResultsPresetAsync(id), () => ResultsCount, () => _ = ToggleResultsFiltersAsync(), () => _settingsHolder.Current.UpNextFilters, ResultsFiltersHint, () => PanelScale, () => _settingsHolder.Current.PanelOpacity);
+            _resultsPanel = new ResultsPanel(covers, preview, playCounts, marks, ChooseFromResults, PreviewedFromResults, () => _ = ShowOtherResultsAsync(), () => ResultsPresets().Select(p => (p.Id, p.Label)).ToList(), () => ResultsPreset()?.Id, id => _ = PickResultsPresetAsync(id), () => ResultsCount, () => _ = ToggleResultsFiltersAsync(), () => _settingsHolder.Current.UpNextFilters, ResultsFiltersHint, () => PanelScale, () => _settingsHolder.Current.PanelOpacity, RateFromResults, FavoriteFromResults);
         }
 
         public void Initialize()
@@ -2379,6 +2390,41 @@ namespace OctantPath.UI
             }
         }
 
+        // 結果画面の Good・Bad を押した（value は good・bad・none）
+        private void RateFromResults(string value)
+        {
+            var chart = _ratingChart;
+            if (chart != null)
+            {
+                _signals.RecordRating(chart.Hash, chart.Characteristic, chart.Difficulty, value);
+                _trialLamp.HandleRatingChanged();
+            }
+        }
+
+        // 結果画面のお気に入りを押した。ゲームのお気に入りを付け外しし（記録の like・like_removed は SignalService がゲームの変化から書く）、
+        // 曲の詳細のハートと一覧のハートを今の状態に合わせる
+        private void FavoriteFromResults(bool favorite)
+        {
+            var level = _favoriteLevel;
+            if (level == null)
+            {
+                return;
+            }
+            if (favorite)
+            {
+                _playerDataModel.playerData.AddLevelToFavorites(level);
+            }
+            else
+            {
+                _playerDataModel.playerData.RemoveLevelFromFavorites(level);
+            }
+            if (_levelDetail != null && _levelDetail.beatmapLevel == level)
+            {
+                _levelDetail.RefreshContentLevelDetailView();
+            }
+            UnityEngine.Resources.FindObjectsOfTypeAll<LevelCollectionViewController>().FirstOrDefault()?.RefreshFavorites();
+        }
+
         // 遊び終わって曲選択に戻ったら、並びの次の曲へ進む
         private void HandleTransitionDidFinish(GameScenesManager.SceneTransitionType type, ScenesTransitionSetupDataSO setupData, DiContainer container)
         {
@@ -2387,6 +2433,8 @@ namespace OctantPath.UI
                 _lastPlayedHash = Core.Maps.LevelIds.Hash(standard.beatmapKey.levelId);
                 _lastPlayedChart = _lastPlayedHash == null || standard.beatmapKey.beatmapCharacteristic == null ? null
                     : new ChartRef { Hash = _lastPlayedHash, Characteristic = standard.beatmapKey.beatmapCharacteristic.serializedName, Difficulty = standard.beatmapKey.difficulty.ToString() };
+                _lastPlayedTitle = standard.beatmapLevel?.songName;
+                _lastPlayedLevel = standard.beatmapLevel;
                 _resultsPending = true;
                 _playedInMix = MixItemInMixList(_lastPlayedHash);
                 if (_playedInMix != null && _playedInMix != _selected)
@@ -2407,7 +2455,7 @@ namespace OctantPath.UI
                 }
                 _draftResumePending = false;
                 // 前の結果画面のおすすめは出さない
-                _resultsPanel.Show("", new List<RecommendationItem>(), null);
+                _resultsPanel.Show("", new List<RecommendationItem>());
                 _resultsPlayed = null;
                 _advancePending = false;
                 _pendingPick = null;
@@ -2423,6 +2471,11 @@ namespace OctantPath.UI
                 _resultsPending = false;
                 var played = _lastPlayedChart;
                 _lastPlayedChart = null;
+                _ratingChart = played;
+                _favoriteLevel = _lastPlayedLevel;
+                _lastPlayedLevel = null;
+                _resultsPanel.SetPlayed(_lastPlayedTitle, played == null ? null : _signals.Rating(played.Hash, played.Characteristic, played.Difficulty), played != null && _signals.CanRecord,
+                    _favoriteLevel == null ? (bool?)null : _playerDataModel.playerData.IsLevelUserFavorite(_favoriteLevel));
                 if (played != null)
                 {
                     _resultsPanel.ShowLoading(ResultsPreset()?.Label ?? "");
@@ -3562,7 +3615,7 @@ namespace OctantPath.UI
                 return;
             }
             _preview.Stop();
-            _resultsPanel.SetDetail(Lang.T("next.againLoading"));
+            _resultsPanel.SetSearching(true);
             await LoadResultsAsync(played, true);
         }
 
@@ -3655,8 +3708,9 @@ namespace OctantPath.UI
                     var why = status.State != Core.Connection.ConnectionState.Ready ? Core.Connection.StatusText.Describe(status) : Lang.T("recommend.none");
                     if (again)
                     {
-                        // 入れ替えられないときは、今の並びを残して理由だけ書く
-                        _resultsPanel.SetDetail(why);
+                        // 入れ替えられないときは、今の並びを残して理由を記録に書く
+                        Plugin.Log.Info($"[results] cannot load other recommendations: {why}");
+                        _resultsPanel.SetSearching(false);
                         return;
                     }
                     _resultsPanel.ShowUnavailable("", why);
@@ -3679,13 +3733,14 @@ namespace OctantPath.UI
                 if (again && (_pendingPick != null || _placing != null))
                 {
                     // 待っている間に ▶ で曲を選んだ。選んだ曲の印と進み具合を、入れ替えで消さない
+                    _resultsPanel.SetSearching(false);
                     return;
                 }
                 var items = result.Error == null ? RecommendationDisplay.Shown(result.Items) : new List<RecommendationItem>();
                 if (items.Count == 0 && again)
                 {
                     Plugin.Log.Info($"[results] no other recommendations: {result.Error ?? "empty"}");
-                    _resultsPanel.SetDetail(result.Error ?? Lang.T("next.againNone"));
+                    _resultsPanel.SetSearching(false);
                     return;
                 }
                 if (items.Count == 0)
@@ -3700,9 +3755,7 @@ namespace OctantPath.UI
                     _resultsSeen.Add(item.Hash);
                     _signals.RecordRecommendation(item.RequestId, item.Preset, item.Candidate.Reason?.Hand, item.Hash, item.Candidate.Characteristic, item.Candidate.Difficulty, "shown");
                 }
-                // 選ばなければ進む曲。ミックスのプレイリストで遊んだときだけ進む
-                var next = _playedInMix != null && _settingsHolder.Current.MixAutoAdvance ? _mix?.Next() : null;
-                _resultsPanel.Show(preset.Label, items, next != null ? Lang.T("next.hintWithNext", new { next = next.Title }) : Lang.T("next.hint"));
+                _resultsPanel.Show(preset.Label, items);
                 Plugin.Log.Info($"[results] {preset.Id} requestId={result.Response?.RequestId} seed={played.Hash} candidates={items.Count} leftOut={result.Items.Count - items.Count} again={again}");
                 // 押したらすぐ聞けるように、並んだ曲の試聴を先読みする（次の曲を遊び始めて板のおすすめが替わったらやめる）
                 _preview.Prefetch(items.Select(i => i.Version?.PreviewUrl).Where(u => u != null).ToList(), () => _resultsPanel.Holds(items));
@@ -3718,8 +3771,8 @@ namespace OctantPath.UI
                 Plugin.Log.Error($"[results] {ex}");
                 if (again && _resultsPlayed == played)
                 {
-                    // 「探しています…」のままにしない
-                    _resultsPanel.SetDetail(Lang.T("recommend.failed", new { detail = ex.Message }));
+                    // 並びを薄いままにしない
+                    _resultsPanel.SetSearching(false);
                 }
                 else if (_resultsPlayed == played)
                 {
@@ -3757,7 +3810,6 @@ namespace OctantPath.UI
             _advancePending = true;
             _resultsPanel.MarkChosen(item);
             var download = !item.Installed && _downloads.IsAvailable(item);
-            _resultsPanel.SetDetail(Lang.T(download ? "next.setDownloading" : "next.set", new { title = item.Title }));
             if (download)
             {
                 _ = PlaceAsync(item);
@@ -3817,7 +3869,7 @@ namespace OctantPath.UI
             if (error != null)
             {
                 Plugin.Log.Warn($"[mix] could not place {item.Hash}: {error}");
-                _resultsPanel.SetDetail(Lang.T("download.failed", new { error }));
+                _resultsPanel.SetSearching(false);
                 return;
             }
             _resultsPanel.PressContinue();
@@ -3941,7 +3993,7 @@ namespace OctantPath.UI
             _list.Data = _items.Select(i =>
             {
                 var playing = i == _selected ? "▶ " : "";
-                var state = i.Installed ? "" : _downloads.IsInFlight(i.Hash) ? "  " + Lang.T("item.downloading") : _downloads.IsPlaced(i.Hash) ? "  " + Lang.T("item.waitingToLoad") : _downloads.IsAvailable(i) ? "  " + Lang.T("item.notFetched") : "  " + Lang.T("item.cannotDownload");
+                var state = i.Installed ? "" : _downloads.IsInFlight(i.Hash) ? "  " + Lang.T("item.downloading") : _downloads.IsPlaced(i.Hash) ? "  " + Lang.T("item.waitingToLoad") : _downloads.IsAvailable(i) ? "" : "  " + Lang.T("item.cannotDownload");
                 _covers.TryGet(i.Version?.CoverUrl, out var cover);
                 return new CustomListTableData.CustomCellInfo($"{playing}{Core.UI.DisplayText.Line(i.Title)}", $"{Core.UI.DisplayText.Line(i.Artist)} [{Core.UI.DisplayText.Line(i.Mapper)}]  {i.Candidate.Difficulty}{state}", cover);
             }).ToList();

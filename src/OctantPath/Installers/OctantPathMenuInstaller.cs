@@ -14,6 +14,7 @@ namespace OctantPath.Installers
             Plugin.UseLanguage(Container.Resolve<OctantPathFolders>(), Container.Resolve<SettingsHolder>().Current);
             Container.Bind<CoverCache>().AsSingle();
             Container.Bind<PlayCounts>().AsSingle();
+            Container.Bind<OwnMarkLookup>().AsSingle();
             Container.Bind<PreviewPlayer>().AsSingle();
             Container.Bind<PanelPlacement>().AsSingle();
             Container.BindInterfacesAndSelfTo<SettingsMenu>().AsSingle();

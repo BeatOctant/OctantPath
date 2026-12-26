@@ -35,7 +35,10 @@ namespace OctantPath.UI
         private const float CellSize = 9f;
         private const int VisibleCells = 3;
         private const float ListHeight = VisibleCells * CellSize;
-        private const float DetailHeight = 4f;
+        // 今の曲の行（曲名とお気に入り・Good・Bad）の高さ
+        private const float PlayedHeight = 5f;
+        // 曲名の枠の幅。左は行のカバーの左端まで空け、右にお気に入り・Good・Bad の絵（絞り込みの絵と同じ幅）を並べて、Bad の絵の中心を右の列の ▶ にそろえる
+        private static float PlayedTextWidth(float inner) => inner - DraftCell.CoverLeft - 3 * FilterWidth - FilterRightPad;
         private const float FilterWidth = 7.4f;
         // 絞り込みの絵の中心を、下の行の ▶ の中心（行の右端から 3.25 + 5.5 / 2。DraftCell）にそろえる右の空き
         private const float FilterRightPad = 3.25f + 5.5f / 2f - FilterWidth / 2f;
@@ -49,7 +52,7 @@ namespace OctantPath.UI
         private static float InnerWidthFor(int columns) => columns == 1 ? ColumnWidth : columns * WideColumnWidth + (columns - 1) * ColumnGap;
 
         private static UnityEngine.Vector2 PanelSizeFor(int columns) => new UnityEngine.Vector2(InnerWidthFor(columns) + 2 * Pad,
-            PadTop + PadBottom + TitleHeight + ListHeight + DetailHeight + Core.UI.Popups.ProgressHeight + 3 * Gap);
+            PadTop + PadBottom + TitleHeight + ListHeight + PlayedHeight + Core.UI.Popups.ProgressHeight + 3 * Gap);
 
         // 題の行の押せる場所の横の余白。文字だけでなく、文字の幅にこれを足した枠全体で押下を受ける
         private const float AreaPad = 3f;
@@ -117,9 +120,26 @@ namespace OctantPath.UI
       </stack>
       <horizontal preferred-width='" + Core.UI.Popup.F(FilterRightPad) + "' preferred-height='" + Core.UI.Popup.F(TitleHeight) + @"'/>
     </horizontal>
-    <text text='~notice-text' active='~notice-visible' font-size='3' color='#BBBBBB' align='Center' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"'/>
+    <horizontal active='~notice-visible' preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(ListHeight) + @"' child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='true'>
+      <text text='~notice-text' font-size='3' color='#BBBBBB' align='Center' word-wrapping='true'/>
+    </horizontal>
     " + lists + @"
-    <text text='~detail-text' font-size='2.4' color='#BBBBBB' align='Top' word-wrapping='true' preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(DetailHeight) + @"'/>
+    <horizontal preferred-width='" + Core.UI.Popup.F(inner) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"' child-control-width='true' child-expand-width='false' child-align='MiddleCenter'>
+      <horizontal preferred-width='" + Core.UI.Popup.F(DraftCell.CoverLeft) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"'/>
+      <horizontal preferred-width='" + Core.UI.Popup.F(PlayedTextWidth(inner)) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"' child-control-width='true' child-expand-width='true' child-align='MiddleLeft'>
+        <text id='played-text' text='~played-text' font-size='3' align='Left' word-wrapping='false' overflow-mode='Ellipsis'/>
+      </horizontal>
+      <stack preferred-width='" + Core.UI.Popup.F(FilterWidth) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"'>
+        <clickable-image id='favorite-icon' active='~favorite-visible' src='OctantPath.Icons.favorite.png' on-click='favorite-click' preserve-aspect='true' hover-hint='~favorite-hint'/>
+      </stack>
+      <stack preferred-width='" + Core.UI.Popup.F(FilterWidth) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"'>
+        <clickable-image id='good-icon' active='~rate-visible' src='OctantPath.Icons.good.png' on-click='good-click' preserve-aspect='true' hover-hint='~good-hint'/>
+      </stack>
+      <stack preferred-width='" + Core.UI.Popup.F(FilterWidth) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"'>
+        <clickable-image id='bad-icon' active='~rate-visible' src='OctantPath.Icons.bad.png' on-click='bad-click' preserve-aspect='true' hover-hint='~bad-hint'/>
+      </stack>
+      <horizontal preferred-width='" + Core.UI.Popup.F(FilterRightPad) + "' preferred-height='" + Core.UI.Popup.F(PlayedHeight) + @"'/>
+    </horizontal>
     <horizontal id='progress-track' bg='round-rect-panel' bg-color='" + Core.UI.Popups.ProgressTrackColor + @"' preferred-width='" + Core.UI.Popup.F(inner) + @"' preferred-height='" + Core.UI.Popup.F(Core.UI.Popups.ProgressHeight) + @"' child-align='MiddleLeft' child-expand-width='false' child-control-width='true'>
       <horizontal id='progress-fill' bg='round-rect-panel' bg-color='" + Core.UI.Popups.ProgressFillColor + @"' preferred-width='0' preferred-height='" + Core.UI.Popup.F(Core.UI.Popups.ProgressHeight) + @"'/>
     </horizontal>
@@ -141,8 +161,18 @@ namespace OctantPath.UI
         private readonly Func<string> _filtersHint;
         private readonly Func<float> _scale;
         private readonly Func<double> _opacity;
+        private readonly Action<string> _rate;
+        private readonly Action<bool> _setFavorite;
+        // 今の曲（いま遊び終えた曲）の名前と Good・Bad。押せないとき（記録に書けない、カスタム曲でない）は絵を出さない。
+        // お気に入りはゲームのお気に入りそのものなので、記録に書けなくても曲が分かれば出す
+        private string _played = "";
+        private bool _favorite;
+        private bool _favoriteVisible;
+        private string _rating;
+        private bool _rateVisible;
         private readonly CoverCache _covers;
         private readonly Maps.PlayCounts _playCounts;
+        private readonly Maps.OwnMarkLookup _marks;
         private readonly PreviewPlayer _preview;
         private BeatSaberMarkupLanguage.FloatingScreen.FloatingScreen _panel;
         private ResultsViewController _results;
@@ -157,7 +187,6 @@ namespace OctantPath.UI
         // この板で試聴を流したか（板を隠すときに止める）
         private bool _previewing;
         private string _title = "";
-        private string _detail = "";
         // おすすめを出せないときの理由。null でなければ、一覧の場所にこれを出して板（枠）は残す（2026-10-25）
         private string _notice;
 
@@ -202,8 +231,10 @@ namespace OctantPath.UI
         // hands は手札の一覧に出す手札（id と名前、並べる順）、currentHand は今の手札の id、pickHand は一覧で手札を押したとき。
         // count は出す曲の数（6 なら 2 列）。toggleFilters は右端の切り替えを押したとき。
         // filtersOn はその切り替えが入か、filtersHint は切り替えに指し棒を当てたときの説明（効いている絞り込み）
-        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Func<List<(string Id, string Label)>> hands, Func<string> currentHand, Action<string> pickHand, Func<int> count, Action toggleFilters, Func<bool> filtersOn, Func<string> filtersHint, Func<float> scale, Func<double> opacity)
+        public ResultsPanel(CoverCache covers, PreviewPlayer preview, Maps.PlayCounts playCounts, Maps.OwnMarkLookup marks, Action<RecommendationItem> chosen, Action<RecommendationItem> previewed, Action again, Func<List<(string Id, string Label)>> hands, Func<string> currentHand, Action<string> pickHand, Func<int> count, Action toggleFilters, Func<bool> filtersOn, Func<string> filtersHint, Func<float> scale, Func<double> opacity, Action<string> rate, Action<bool> setFavorite)
         {
+            _rate = rate;
+            _setFavorite = setFavorite;
             _hands = hands;
             _currentHand = currentHand;
             _pickHand = pickHand;
@@ -214,6 +245,7 @@ namespace OctantPath.UI
             _covers = covers;
             _preview = preview;
             _playCounts = playCounts;
+            _marks = marks;
             _chosen = chosen;
             _previewed = previewed;
             _again = again;
@@ -436,8 +468,95 @@ namespace OctantPath.UI
         [UIAction("title-click")]
         private void TitleClick() => _again();
 
-        [UIValue("detail-text")]
-        public string DetailText => _detail;
+        [UIValue("played-text")]
+        public string PlayedText => _played;
+
+        [UIValue("rate-visible")]
+        public bool RateVisible => _rateVisible;
+
+        [UIValue("favorite-visible")]
+        public bool FavoriteVisible => _favoriteVisible;
+
+        [UIValue("favorite-hint")]
+        public string FavoriteHint => Lang.T("next.favoriteHint");
+
+        [UIComponent("favorite-icon")]
+        private ClickableImage _favoriteIcon;
+
+        [UIAction("favorite-click")]
+        private void FavoriteClick()
+        {
+            CloseHands();
+            _favorite = !_favorite;
+            _setFavorite(_favorite);
+            PaintRating();
+        }
+
+        [UIValue("good-hint")]
+        public string GoodHint => Lang.T("next.goodHint");
+
+        [UIValue("bad-hint")]
+        public string BadHint => Lang.T("next.badHint");
+
+        [UIComponent("good-icon")]
+        private ClickableImage _goodIcon;
+
+        [UIComponent("bad-icon")]
+        private ClickableImage _badIcon;
+
+        [UIAction("good-click")]
+        private void GoodClick() => Press(Core.Signals.Ratings.Good);
+
+        [UIAction("bad-click")]
+        private void BadClick() => Press(Core.Signals.Ratings.Bad);
+
+        private void Press(string pressed)
+        {
+            CloseHands();
+            var next = Core.Signals.Ratings.AfterPress(_rating, pressed);
+            _rate(next);
+            _rating = next == Core.Signals.Ratings.None ? null : next;
+            PaintRating();
+        }
+
+        // 今の曲の行。rating は今の印（good・bad か null）、canRate が偽なら Good・Bad の絵を出さない。
+        // favorite はゲームのお気に入りに入っているか（null なら曲が分からないので絵を出さない）
+        public void SetPlayed(string title, string rating, bool canRate, bool? favorite)
+        {
+            _played = title ?? "";
+            _rating = rating;
+            _rateVisible = canRate;
+            _favorite = favorite == true;
+            _favoriteVisible = favorite != null;
+            NotifyPropertyChanged(nameof(PlayedText));
+            NotifyPropertyChanged(nameof(RateVisible));
+            NotifyPropertyChanged(nameof(FavoriteVisible));
+            PaintRating();
+        }
+
+        // 押している方は塗った絵を白で、押していない方は輪郭を灰で出す
+        private void PaintRating()
+        {
+            Paint(_favoriteIcon, _favorite, Icons.Favorite, Icons.FavoriteOn);
+            Paint(_goodIcon, _rating == Core.Signals.Ratings.Good, Icons.Good, Icons.GoodOn);
+            Paint(_badIcon, _rating == Core.Signals.Ratings.Bad, Icons.Bad, Icons.BadOn);
+        }
+
+        private void Paint(ClickableImage icon, bool pressed, string off, string on)
+        {
+            if (icon == null)
+            {
+                return;
+            }
+            var sprite = Icons.Find(pressed ? on : off);
+            if (sprite != null)
+            {
+                icon.sprite = sprite;
+            }
+            icon.DefaultColor = pressed ? UnityEngine.Color.white : RecommendationTab.TileOffText;
+            icon.HighlightColor = UnityEngine.Color.Lerp(icon.DefaultColor, UnityEngine.Color.white, 0.5f);
+            icon.color = icon.DefaultColor;
+        }
 
         [UIValue("notice-text")]
         public string NoticeText => _notice ?? "";
@@ -449,7 +568,7 @@ namespace OctantPath.UI
         public bool ListVisible => _notice == null;
 
         // hand は題の後ろに括弧で出す手札の名前（空なら出さない）
-        public void Show(string hand, List<RecommendationItem> items, string detail)
+        public void Show(string hand, List<RecommendationItem> items)
         {
             CloseHands();
             RebuildIfColumnsChanged();
@@ -461,25 +580,24 @@ namespace OctantPath.UI
             _previewedItems.Clear();
             // 前の結果画面で埋めている途中だった帯は残さない
             _smooth.Stop();
-            _detail = detail ?? "";
+            SetSearching(false);
             Fill();
             NotifyPropertyChanged(nameof(HandText));
-            NotifyPropertyChanged(nameof(DetailText));
             ShowFilterSwitch();
         }
 
         // おすすめを出せない譜面でも板は出し、一覧の場所に「出せない」と理由を出す（結果画面の間だけ。次に遊び始めると Show で消える）
         public void ShowUnavailable(string hand, string reason)
         {
-            Show(hand, new List<RecommendationItem>(), "");
+            Show(hand, new List<RecommendationItem>());
             SetNotice(Lang.T("next.unavailable") + (string.IsNullOrEmpty(reason) ? "" : $"\n<size=85%>{reason}</size>"));
         }
 
-        // 推薦を待っている間も板（枠と題）は出し、一覧の場所に「探しています」と出す
-        // 一覧は空のまま出し、説明の行に書く（理由の文に替えると板の中身の高さが変わり、題の行がずれる）
+        // 推薦を待っている間も板（枠と題）は出し、一覧の場所に「探しています」と出す（理由の文と同じ高さの枠なので、板の中の行は動かない）
         public void ShowLoading(string hand)
         {
-            Show(hand, new List<RecommendationItem>(), Lang.T("next.loading"));
+            Show(hand, new List<RecommendationItem>());
+            SetNotice(Lang.T("next.loading"));
             _loading = true;
         }
 
@@ -494,11 +612,22 @@ namespace OctantPath.UI
             NotifyPropertyChanged(nameof(ListVisible));
         }
 
-        public void SetDetail(string detail)
+        // 別の曲を探している間は、今の並びを薄くする（文字は出さない。板の高さを変えないため）
+        public void SetSearching(bool searching)
         {
-            _detail = detail ?? "";
-            NotifyPropertyChanged(nameof(DetailText));
+            foreach (var list in new UnityEngine.Component[] { _list, _rightList })
+            {
+                if (list == null)
+                {
+                    continue;
+                }
+                var group = list.GetComponent<UnityEngine.CanvasGroup>() ?? list.gameObject.AddComponent<UnityEngine.CanvasGroup>();
+                group.alpha = searching ? 0.35f : 1f;
+            }
         }
+
+        private UnityEngine.CanvasGroup TrackGroup() =>
+            _progressTrack.GetComponent<UnityEngine.CanvasGroup>() ?? _progressTrack.AddComponent<UnityEngine.CanvasGroup>();
 
         // カバーが届いたら、行の絵だけを差し替える（一覧は作り直さない）
         public void Refresh()
@@ -633,7 +762,8 @@ namespace OctantPath.UI
                 }
             }
             _trackShown = _smooth.Visible;
-            _progressTrack.SetActive(_trackShown);
+            // 場所は取ったままにして、見せるかどうかだけを変える（出し入れで板の中の行が上下に動かないように）
+            TrackGroup().alpha = _trackShown ? 1f : 0f;
             PanelLook.SetFill(_progressFill, _smooth.Shown, InnerWidthFor(_columns));
         }
 
@@ -700,11 +830,25 @@ namespace OctantPath.UI
             PanelLook.Brighten(_progressTrack);
             PanelLook.Brighten(_progressFill);
             LetTextsPassClicks();
+            GrowIconsOnHover();
             CloseHands();
             ShowFilterSwitch();
+            PaintRating();
             _panel.gameObject.SetActive(false);
             Fill();
             Plugin.Log.Debug($"[results] panel created at {position} (results screen at {rect.position})");
+        }
+
+        // 絞り込みの切り替え・♡・Good・Bad は、指し棒を当てると枠ごと少し大きくする（絞り込みの点も一緒に）
+        private void GrowIconsOnHover()
+        {
+            foreach (var icon in new[] { _filterIcon, _favoriteIcon, _goodIcon, _badIcon })
+            {
+                if (icon != null)
+                {
+                    HoverGrow.Attach(icon, icon.transform.parent);
+                }
+            }
         }
 
         // 6 曲なら 2 列、ほかは 1 列
@@ -736,7 +880,8 @@ namespace OctantPath.UI
             }
             var actions = new DraftCell.Actions { Play = item => _chosen(item), PlayHint = "next.playHint" };
             _playCounts.Refresh();
-            _cells = _items.Select(i => (object)new DraftCell(i, i == _chosenItem, false, true, State, _covers, actions, _playCounts.Of(i.Hash))).ToList();
+            _marks.Refresh();
+            _cells = _items.Select(i => (object)new DraftCell(i, i == _chosenItem, false, true, _ => "", _covers, actions, _playCounts.Of(i.Hash), _marks.Of(i))).ToList();
             if (_rightList == null)
             {
                 _leftCells = _cells;
@@ -761,8 +906,6 @@ namespace OctantPath.UI
             _trackShown = !_smooth.Visible;
             ShowProgress();
         }
-
-        private static string State(RecommendationItem item) => item.Installed ? "" : "  " + Lang.T("item.notFetched");
 
         // custom-list は選んだ行のデータ（DraftCell）を渡してくる。押した行は試聴だけを流す（次の曲にするのは行の ▶）
         // 選んだ見た目は MarkChosen で出すので、一覧そのものの選択は戻す（受け付けなかった行が選ばれたままにならないように）

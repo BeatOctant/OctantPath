@@ -32,7 +32,6 @@
   "mixAutoAdvance": true,
   "filters": {
     "player.known": "include",
-    "player.deleted": "exclude",
     "player.downvoted": "exclude",
     "player.outOfRange": "exclude"
   },

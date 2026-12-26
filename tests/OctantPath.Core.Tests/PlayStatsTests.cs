@@ -54,6 +54,52 @@ namespace OctantPath.Core.Tests
             Assert.Equal(Since.AddDays(5), song.Last);
         }
 
+        private static SignalEvent Practice(string hash, DateTime at, string result = PlayResults.Clear, double? accuracy = null) => new SignalEvent
+        {
+            Type = SignalTypes.PracticePlay,
+            Hash = hash,
+            Characteristic = "Standard",
+            Difficulty = "Expert",
+            Result = result,
+            Accuracy = accuracy,
+            Modifiers = Plain(),
+            Practice = new PracticeSettingsRecord { StartSongTime = 60, Speed = 0.8 },
+            At = at,
+        };
+
+        [Fact]
+        public void CountsPracticeAsPlaysAndDaysButNotAsClears()
+        {
+            var noFail = new Dictionary<string, JToken> { ["speed"] = 1.0, ["noFail"] = true };
+            var stats = Build(new[]
+            {
+                Practice(A, Since.AddDays(-1)),
+                Practice(A, Since.AddDays(1)),
+                Play(A, Since.AddDays(2), accuracy: 0.8),
+                Play(A, Since.AddDays(2).AddHours(1), modifiers: noFail),
+                Play(A, Since.AddDays(2).AddHours(2), modifiers: new Dictionary<string, JToken>(), result: PlayResults.Quit),
+                Practice(A, Since.AddDays(3), PlayResults.Restart),
+                Practice(A, Since.AddDays(4), accuracy: 0.99),
+                Practice(B, Since.AddDays(5)),
+            });
+            var song = stats.Song(A);
+            Assert.Equal(6, song.PlayCount);
+            Assert.Equal(2, song.Clears);
+            Assert.Equal(1, song.ModifiedCount);
+            Assert.Equal(3, song.PracticeCount);
+            Assert.Equal(4, song.Days);
+            Assert.Equal(Since.AddDays(1), song.Met);
+            Assert.Equal(Since.AddDays(4), song.Last);
+            Assert.Equal(0.8, song.FirstClearAccuracy);
+            Assert.Equal(0.9, song.BestClearAccuracy);
+
+            // 練習だけの曲も一覧に出るが、実力の推移には入らない
+            var practiced = stats.Song(B);
+            Assert.Equal(1, practiced.PlayCount);
+            Assert.Equal(0, practiced.Clears);
+            Assert.Equal(new[] { Since.AddDays(2).Date }, stats.Trend.Days.Select(d => d.Key));
+        }
+
         [Fact]
         public void IsEmptyBeforeAnyPlay()
         {

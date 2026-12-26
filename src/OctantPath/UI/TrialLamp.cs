@@ -171,6 +171,9 @@ namespace OctantPath.UI
         // 板のランプを描き直した（出る・消えるが変わったかもしれない）
         public event Action PanelLampChanged;
 
+        // 結果画面の Good・Bad を押した（Good で残るようになればランプを消す）
+        public void HandleRatingChanged() => Refresh();
+
         private void Refresh()
         {
             RefreshLamps();
@@ -224,7 +227,7 @@ namespace OctantPath.UI
             }
             var today = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             var days = state.LaunchDays.Where(d => string.CompareOrdinal(d, today) <= 0);
-            var plays = _signals.Events.Where(e => e.Type == SignalTypes.Play).ToList();
+            var plays = _signals.Events.Where(e => SignalTypes.IsPlay(e.Type)).ToList();
             var votes = _signals.LastVotes();
             try
             {
@@ -238,7 +241,10 @@ namespace OctantPath.UI
             {
                 Plugin.Log.Debug($"[lamp] votedSongs.json could not be read: {ex.Message}");
             }
-            var policy = new TrialPolicy(_signals.Liked(), votes, plays, days, settings.KeepMinPlays, settings.TrialExpiryLaunchDays);
+            // 片付けと同じく、どれかの譜面に今 Good が付いているマップも好意の印に入れる
+            var liked = _signals.Liked();
+            liked.UnionWith(_signals.GoodMaps());
+            var policy = new TrialPolicy(liked, votes, plays, days, settings.KeepMinPlays, settings.TrialExpiryLaunchDays);
             return TrialLampState.For(map, policy, settings.TrialExpiryLaunchDays);
         }
 

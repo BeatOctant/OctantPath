@@ -39,7 +39,7 @@ namespace OctantPath.Core.Tests
         public void ReadsTheSignalsResponse()
         {
             var response = JsonConvert.DeserializeObject<SignalsResponse>(OctantSpecsExamples.Text("signals.response.json"));
-            Assert.Equal(9, response.Count);
+            Assert.Equal(11, response.Count);
             Assert.Empty(response.Rejected);
         }
 

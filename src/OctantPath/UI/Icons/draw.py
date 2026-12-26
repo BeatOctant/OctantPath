@@ -244,3 +244,45 @@ save(im, "chevron-down")
 im, d = canvas()
 d.ellipse([156, 156, 356, 356], fill=255)
 save(im, "dot")
+
+# 今の曲の Good・Bad: 親指を立てた手（左に袖口、右に握った手と上へ伸びた親指）。押していないときは輪郭、押したときは塗る。
+# Bad は Good を上下に反転したもの
+def thumb(filled):
+    im, d = canvas()
+    cuff = [(92, 236), (164, 236), (164, 424), (92, 424)]
+    hand = [(200, 236), (244, 168), (262, 84), (316, 92), (320, 168), (300, 228), (420, 228), (436, 252),
+            (412, 424), (200, 424)]
+    if filled:
+        d.polygon(cuff, fill=255)
+        d.polygon(hand, fill=255)
+    else:
+        ring(d, cuff, W - 4)
+        ring(d, hand, W - 4)
+    return im
+for filled, suffix in ((False, ""), (True, "-on")):
+    im = thumb(filled)
+    save(im, "good" + suffix)
+    save(im.transpose(Image.FLIP_TOP_BOTTOM), "bad" + suffix)
+
+# 今の曲のお気に入り: ハート。上は左右の大きな丸、横は外へふくらむ曲線で下の尖りへ下ろして丸みを出す。
+# 押していないときは輪郭、押したときは塗る（Good・Bad と同じ）
+def heart(filled, cx=256, top=196, r=100, gap=82, bottom=440, bend=120, steps=24):
+    lobe = (cx - gap, top)
+    x0 = lobe[0] - r
+    # 左の丸の左端から尖りへ。左端では丸と同じ縦向きに出る
+    side = curve((x0, top), (x0, top + bend), (cx, bottom), steps)
+    # 左の丸の左端から、上を回って丸どうしが交わるくぼみまで
+    end = 2 * math.pi - math.acos(gap / r)
+    arc = [(lobe[0] + r * math.cos(t), lobe[1] + r * math.sin(t))
+           for t in (math.pi + (end - math.pi) * i / steps for i in range(1, steps + 1))]
+    left = list(reversed(side[:-1])) + [(x0, top)] + arc
+    right = [(2 * cx - x, y) for x, y in reversed(left)]
+    poly = [(cx, bottom)] + left + right[1:]
+    im, d = canvas()
+    if filled:
+        d.polygon(poly, fill=255)
+    else:
+        ring(d, poly, W - 4)
+    return im
+save(heart(False), "favorite")
+save(heart(True), "favorite-on")

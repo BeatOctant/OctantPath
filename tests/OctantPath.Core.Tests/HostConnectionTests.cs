@@ -194,7 +194,7 @@ namespace OctantPath.Core.Tests
             _host.Pair = (_, _) => ((HttpStatusCode)426, OctantSpecsExamples.Text("error.version_mismatch.json"));
             var status = await Pair(Secret);
             Assert.Equal(ConnectionState.ApiVersionMismatch, status.State);
-            Assert.Equal("4.0", status.HostApiVersion);
+            Assert.Equal("4.2", status.HostApiVersion);
         }
 
         [Fact]
@@ -478,7 +478,7 @@ namespace OctantPath.Core.Tests
         {
             var defaults = OctantPathSettings.Load(_dir, null);
             Assert.Equal("include", (string)defaults.Filters["player.known"]);
-            Assert.Equal("exclude", (string)defaults.Filters["player.deleted"]);
+            Assert.False(defaults.Filters.ContainsKey("player.deleted"));
             Assert.Equal("exclude", (string)defaults.Filters["player.downvoted"]);
             Assert.True(defaults.DifficultyCeiling);
             Assert.Equal("include", Core.Presets.FilterRules.Mode(defaults.Filters, Core.Presets.FilterRules.Known));
@@ -487,7 +487,7 @@ namespace OctantPath.Core.Tests
             File.WriteAllText(Path.Combine(_dir, OctantPathSettings.FileName), "{\"filters\": {\"player.known\": \"only\", \"db.length\": {\"min\": 120}}}");
             var settings = OctantPathSettings.Load(_dir, null);
             Assert.Equal("only", Core.Presets.FilterRules.Mode(settings.Filters, Core.Presets.FilterRules.Known));
-            Assert.Equal("exclude", (string)settings.Filters["player.deleted"]);
+            Assert.Equal("exclude", (string)settings.Filters["player.downvoted"]);
             Assert.Equal(120, (double)settings.Filters["db.length"]["min"]);
             Assert.True(settings.DifficultyCeiling);
         }
@@ -504,7 +504,7 @@ namespace OctantPath.Core.Tests
             var settings = OctantPathSettings.Load(_dir, null);
             Assert.Equal("only", Core.Presets.FilterRules.Mode(settings.Filters, Core.Presets.FilterRules.Known));
             Assert.False(settings.DifficultyCeiling);
-            Assert.Equal("exclude", (string)settings.Filters["player.deleted"]);
+            Assert.Equal("exclude", (string)settings.Filters["player.downvoted"]);
 
             // 既定値に戻すと、その id は消え、全部戻すと filters ごと消える。ほかの項目は残る
             OctantPathSettings.SaveFilter(_dir, "player.known", "include");

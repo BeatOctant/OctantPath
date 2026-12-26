@@ -19,7 +19,7 @@ namespace OctantPath.Core.Trials
     {
         None,
         User,
-        Favorite,
+        Liked,
         Upvote,
         Plays,
     }
@@ -53,7 +53,7 @@ namespace OctantPath.Core.Trials
 
         public (TrialDecision Decision, TrialKeepCause Cause, string Reason) Evaluate(OwnedMap map) => Evaluate(map, true);
 
-        // 利用者の「残す」の印がなくても残るか（お気に入り・Upvote・遊んだ回数）。ランプは、これが真なら出さない
+        // 利用者の「残す」の印がなくても残るか（好意の印・Upvote・遊んだ回数）。ランプは、これが真なら出さない
         public bool KeepsWithoutRequest(OwnedMap map) => Evaluate(map, false).Decision == TrialDecision.Keep;
 
         private (TrialDecision Decision, TrialKeepCause Cause, string Reason) Evaluate(OwnedMap map, bool honorRequest)
@@ -70,10 +70,10 @@ namespace OctantPath.Core.Trials
             {
                 return (TrialDecision.Keep, TrialKeepCause.User, "残すを押した");
             }
-            // 好意の印があるマップは消さない（OctantPath 法 3.5）
+            // 好意の印（お気に入りか、どれかの譜面の Good）があるマップは消さない（OctantPath 法 3.5）
             if (_liked.Contains(hash))
             {
-                return (TrialDecision.Keep, TrialKeepCause.Favorite, "お気に入り");
+                return (TrialDecision.Keep, TrialKeepCause.Liked, "好意の印");
             }
             if (vote == SignalTypes.Upvote)
             {
@@ -84,8 +84,8 @@ namespace OctantPath.Core.Trials
                 return (TrialDecision.Delete, TrialKeepCause.None, "Downvote");
             }
 
-            // クリアと失敗を数える。途中終了とやり直しは数えない
-            var plays = _plays.Count(e => e.Hash == hash && e.At >= map.AcquiredAt && (e.Result == PlayResults.Clear || e.Result == PlayResults.Fail));
+            // クリアと失敗を数える。途中終了とやり直しは数えない。練習モードは途中でやめることが多いので、結果を問わず数える
+            var plays = _plays.Count(e => e.Hash == hash && e.At >= map.AcquiredAt && (e.Type == SignalTypes.PracticePlay || e.Result == PlayResults.Clear || e.Result == PlayResults.Fail));
             if (plays >= _keepMinPlays)
             {
                 return (TrialDecision.Keep, TrialKeepCause.Plays, $"{plays} 回遊んだ");

@@ -284,8 +284,8 @@ namespace OctantPath.UI.Review
             LoadCover(cover, song.Hash);
             var mapper = string.Join(", ", song.Mappers.Select(m => m.Name));
             var name = ReviewUi.Label(row.rectTransform, Escape(ReviewModel.SongName(song)) + (mapper.Length > 0 ? ReviewUi.Small(" · " + Escape(mapper), 80, ReviewUi.MutedHex) : ""), big ? 3.4f : 3f, ReviewUi.Fg);
-            ReviewUi.PlaceText(name, coverSize + 2.5f, 0f, width - coverSize - 2.5f - 12f, height);
-            Count(row.rectTransform, width, height, song.PlayCount);
+            ReviewUi.PlaceText(name, coverSize + 2.5f, 0f, width - coverSize - 2.5f - CountsWidth(big), height);
+            Counts(row.rectTransform, width, height, song.PlayCount, song.PracticeCount, song.ModifiedCount, big);
             Selectable(row, Selection.OfSong(song.Hash));
         }
 
@@ -297,8 +297,8 @@ namespace OctantPath.UI.Review
             var size = height - (big ? 1.6f : 1f);
             Avatar(row.rectTransform, 1f, (height - size) / 2f, size, mapper.Mapper);
             var name = ReviewUi.Label(row.rectTransform, Escape(mapper.Name), big ? 3.4f : 3f, ReviewUi.Fg);
-            ReviewUi.PlaceText(name, size + 2.5f, 0f, width - size - 2.5f - 12f, height);
-            Count(row.rectTransform, width, height, mapper.PlayCount);
+            ReviewUi.PlaceText(name, size + 2.5f, 0f, width - size - 2.5f - CountsWidth(big), height);
+            Counts(row.rectTransform, width, height, mapper.PlayCount, mapper.PracticeCount, mapper.ModifiedCount, big);
             Selectable(row, Selection.OfMapper(mapper.Key));
         }
 
@@ -313,10 +313,33 @@ namespace OctantPath.UI.Review
             ReviewUi.Click(row.rectTransform, () => _model.Choose(selection));
         }
 
-        private static void Count(RectTransform row, float width, float height, int count)
+        // 一覧の行の右の数の列の幅
+        private const float CountColumn = 13f;
+        private const int CountColumns = 3;
+
+        private static float CountsWidth(bool big) => big ? CountColumn * CountColumns + 1f : 12f;
+
+        // 回数。一覧の行では、右から練習・回数・修飾つきの列に、数を大きく、何の数かを小さく並べる。0 の列は詰めずに空ける
+        private static void Counts(RectTransform row, float width, float height, int plays, int practice, int modified, bool big)
         {
-            var label = ReviewUi.Label(row, Lang.T("review.rowPlays", new { count }), 2.8f, ReviewUi.Muted, TextAlignmentOptions.MidlineRight);
-            ReviewUi.PlaceText(label, width - 13f, 0f, 12f, height);
+            if (!big)
+            {
+                var label = ReviewUi.Label(row, Lang.T("review.rowPlays", new { count = plays }), 2.8f, ReviewUi.Muted, TextAlignmentOptions.MidlineRight);
+                ReviewUi.PlaceText(label, width - 13f, 0f, 12f, height);
+                return;
+            }
+            var columns = new[] { (practice, "review.colPractice", ReviewUi.Muted), (plays, "review.colPlays", ReviewUi.Fg), (modified, "review.colModified", ReviewUi.Muted) };
+            for (var i = 0; i < columns.Length; i++)
+            {
+                var (count, key, color) = columns[i];
+                if (count == 0)
+                {
+                    continue;
+                }
+                var text = count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + ReviewUi.Small(Lang.T(key), 55, ReviewUi.FaintHex);
+                var label = ReviewUi.Label(row, text, 4.2f, color, TextAlignmentOptions.MidlineRight);
+                ReviewUi.PlaceText(label, width - 1f - CountColumn * (i + 1), 0f, CountColumn - 1f, height);
+            }
         }
 
         // 行の背景のうっすらした濃淡。カードでは週ごと、一覧では日ごとの升

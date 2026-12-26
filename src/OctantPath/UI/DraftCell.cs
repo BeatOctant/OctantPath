@@ -19,8 +19,15 @@ namespace OctantPath.UI
         // 欄の高さに収まらないと「…」に切られる（行を高くしても曲によって切られた）。なので文字の欄は行の外まで高く取り、
         // 見える位置は揃え（曲名は下揃え、作者は上揃え）と文字の大きさで、枠の上下から内側に収める。入れ替えと遊ぶは OctantPath の絵（Icons）。見つからないときだけ、日本語の字体にある記号を出す（✕ は □ になった）
         // プレイ回数（PlayCounts）は、遊んだことのあるマップだけ、カバーの右下の角の近くに白い数を置き、黒い縁取りで白い絵の上でも読めるようにする（面を足して絵を隠さない）。
+        // 自分の印（RowMarks）は、付いているものだけを作者の行の右端に、左から投票・Good/Bad・お気に入りの順で右に詰めて並べる。
+        // 小さな絵で、Good・Bad とお気に入りは作者の文字と同じ灰の輪郭。投票はゲームに入っている BeatSaverVoting の絵を暗くして出し、
+        // 読めなければ自分の輪郭の絵を BeatSaverVoting の緑と赤を薄めた色で塗る。
+        // 作者の欄は並べた分だけ短くする。
         // 左から: 試聴中の帯（縁から 0.5、幅 0.8）、帯の幅だけ空けてカバー（2.1 から 7）、2 空けて曲名と作者（11.1 から。左端をそろえる）。
         // 右から: 遊ぶ、入れ替え、外す（絵の中心の間は 10）。曲名と作者は外すの絵の 5 手前（右から 33.9）まで
+        // カバーの左端（行の左端から。下の雛形の cover の anchor-pos-x と同じ値）。結果画面の今の曲の行も、曲名の左端をここにそろえる
+        public const float CoverLeft = 2.1f;
+
         public const string Template = @"<bg>
   <image id='glow' anchor-min-x='0' anchor-max-x='1' anchor-min-y='0' anchor-max-y='1' size-delta-x='-1' size-delta-y='0' image-color='#4C9AFF26'/>
   <image id='playing-bar' anchor-min-x='0' anchor-max-x='0' anchor-min-y='0' anchor-max-y='1' pivot-x='0' anchor-pos-x='0.5' size-delta-x='0.8' size-delta-y='0' image-color='#4C9AFF'/>
@@ -29,6 +36,9 @@ namespace OctantPath.UI
   <image id='add-icon' anchor-min-x='0' anchor-max-x='0' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='0' anchor-pos-x='3.1' size-delta-x='5' size-delta-y='5' preserve-aspect='true'/>
   <text id='title-text' text='~title' anchor-min-x='0' anchor-max-x='1' anchor-min-y='0.48' anchor-max-y='2' size-delta-x='-45' size-delta-y='0' anchor-pos-x='-11.4' font-size='3' align='BottomLeft' overflow-mode='Ellipsis' word-wrapping='false'/>
   <text id='subtitle-text' text='~subtitle' anchor-min-x='0' anchor-max-x='1' anchor-min-y='-1' anchor-max-y='0.44' size-delta-x='-45' size-delta-y='0' anchor-pos-x='-11.4' font-size='2.2' color='#BBBBBB' align='TopLeft' overflow-mode='Ellipsis' word-wrapping='false'/>
+  <image id='vote-mark' anchor-min-x='1' anchor-max-x='1' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' anchor-pos-x='0' anchor-pos-y='-1.55' size-delta-x='2.2' size-delta-y='2.2' preserve-aspect='true'/>
+  <image id='rating-mark' anchor-min-x='1' anchor-max-x='1' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' anchor-pos-x='0' anchor-pos-y='-1.55' size-delta-x='2.2' size-delta-y='2.2' preserve-aspect='true'/>
+  <image id='favorite-mark' anchor-min-x='1' anchor-max-x='1' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' anchor-pos-x='0' anchor-pos-y='-1.55' size-delta-x='2.2' size-delta-y='2.2' preserve-aspect='true'/>
   <clickable-text id='discard-text' text='-' on-click='discard' anchor-min-x='1' anchor-max-x='1' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' anchor-pos-x='-21' size-delta-x='10' size-delta-y='7.5' font-size='5' align='Center' hover-hint='{{draft.discardHint}}'/>
   <clickable-text id='swap-text' text='⇔' on-click='swap' anchor-min-x='1' anchor-max-x='1' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' anchor-pos-x='-11' size-delta-x='10' size-delta-y='7.5' font-size='5' align='Center' hover-hint='{{draft.swapHint}}'/>
   <clickable-text id='play-text' text='▶' on-click='play' anchor-min-x='1' anchor-max-x='1' anchor-min-y='0.5' anchor-max-y='0.5' pivot-x='1' anchor-pos-x='-1' size-delta-x='10' size-delta-y='7.5' font-size='5' align='Center' hover-hint='~play-hint'/>
@@ -62,9 +72,11 @@ namespace OctantPath.UI
 
         // canEdit: ✕ と ⇔ を押せるか。canPlay: ▶ を押せるか
         // plays: そのマップのプレイ回数（0 なら出さない）
-        public DraftCell(RecommendationItem item, bool playing, bool canEdit, bool canPlay, Func<RecommendationItem, string> state, CoverCache covers, Actions actions, int plays = 0)
+        // marks: そのマップと譜面に付けた自分の印（null なら出さない）
+        public DraftCell(RecommendationItem item, bool playing, bool canEdit, bool canPlay, Func<RecommendationItem, string> state, CoverCache covers, Actions actions, int plays = 0, Core.Signals.RowMarks marks = null)
         {
             Plays = plays;
+            Marks = marks ?? Core.Signals.RowMarks.None;
             Item = item;
             Playing = playing;
             CanEdit = canEdit;
@@ -116,6 +128,32 @@ namespace OctantPath.UI
         }
 
         public int Plays { get; }
+
+        public Core.Signals.RowMarks Marks { get; }
+
+        [UIComponent("vote-mark")]
+        private ImageView _voteMark;
+
+        [UIComponent("rating-mark")]
+        private ImageView _ratingMark;
+
+        [UIComponent("favorite-mark")]
+        private ImageView _favoriteMark;
+
+        // 作者の欄の右端（行の右端から）。下見の行は外すの絵の 5 手前、結果画面の行（▶ だけ）は ▶ の手前。雛形の subtitle-text の幅と位置から出した値
+        private const float SubtitleRight = 33.9f;
+        private const float PlayOnlySubtitleRight = 12f;
+
+        // 印の幅と間（見た目で決める値）
+        private const float MarkSize = 2.2f;
+        private const float MarkGap = 0.5f;
+
+        // 印は作者の文字と同じ灰（#BBBBBB）を基にして、板に新しい色を足さない。投票の絵が読めないときだけ、BeatSaverVoting の緑と赤を灰と同じ明るさまで薄めて使う
+        internal static readonly UnityEngine.Color MarkColor = new UnityEngine.Color(0.733f, 0.733f, 0.733f, 1f);
+        internal static readonly UnityEngine.Color UpvoteColor = new UnityEngine.Color(0.56f, 0.76f, 0.56f, 1f);
+        // BeatSaverVoting の絵に掛ける色（明るさを落とす割合。見た目で合わせる値）
+        private static readonly UnityEngine.Color BorrowedVoteTint = new UnityEngine.Color(0.5f, 0.5f, 0.5f, 1f);
+        internal static readonly UnityEngine.Color DownvoteColor = new UnityEngine.Color(0.82f, 0.58f, 0.58f, 1f);
 
         [UIValue("plays")]
         public string PlaysText => Plays > 0 ? Plays.ToString() : "";
@@ -215,6 +253,7 @@ namespace OctantPath.UI
                     OutlinePlays();
                 }
             }
+            PlaceMarks();
             ApplyLoading();
             if (_cover != null)
             {
@@ -267,6 +306,58 @@ namespace OctantPath.UI
             var color = _playingBar.color;
             color.a = loading ? LoadingBarAlpha : 1f;
             _playingBar.color = color;
+        }
+
+        // 付いている印だけを作者の欄の右端から右詰めで置き、作者の欄をその分だけ短くする
+        private void PlaceMarks()
+        {
+            var marks = IsAddRow ? Core.Signals.RowMarks.None : Marks;
+            var vote = marks.Vote == Core.Signals.SignalTypes.Upvote ? VoteMark(Icons.BeatSaverVotingUpvote, Icons.Good, UpvoteColor)
+                : marks.Vote == Core.Signals.SignalTypes.Downvote ? VoteMark(Icons.BeatSaverVotingDownvote, Icons.Bad, DownvoteColor) : null;
+            var rating = marks.Rating == Core.Signals.Ratings.Good ? Mark(Icons.Good, MarkColor) : marks.Rating == Core.Signals.Ratings.Bad ? Mark(Icons.Bad, MarkColor) : null;
+            var favorite = marks.Favorite ? Mark(Icons.Favorite, MarkColor) : null;
+            var playOnly = _do != null && _do.Discard == null && _do.Swap == null;
+            var right = playOnly ? PlayOnlySubtitleRight : SubtitleRight;
+            var used = 0f;
+            // 右から置くので、お気に入り・Good/Bad・投票の順にたどる
+            foreach (var (image, mark) in new[] { (_favoriteMark, favorite), (_ratingMark, rating), (_voteMark, vote) })
+            {
+                if (image == null)
+                {
+                    continue;
+                }
+                image.raycastTarget = false;
+                if (mark == null)
+                {
+                    image.gameObject.SetActive(false);
+                    continue;
+                }
+                image.sprite = mark.Value.Sprite;
+                image.color = mark.Value.Color;
+                var rect = image.rectTransform;
+                rect.anchoredPosition = new UnityEngine.Vector2(-(right + used), rect.anchoredPosition.y);
+                image.gameObject.SetActive(true);
+                used += MarkSize + MarkGap;
+            }
+            // 欄の右端は今の値から引かずに直接決める（何度呼ばれても縮みすぎない）
+            if (_subtitleText != null)
+            {
+                var rect = _subtitleText.rectTransform;
+                rect.offsetMax = new UnityEngine.Vector2(-(right + used), rect.offsetMax.y);
+            }
+        }
+
+        private static (UnityEngine.Sprite Sprite, UnityEngine.Color Color)? Mark(string icon, UnityEngine.Color color)
+        {
+            var sprite = Icons.Find(icon);
+            return sprite == null ? ((UnityEngine.Sprite, UnityEngine.Color)?)null : (sprite, color);
+        }
+
+        // 投票は BeatSaverVoting の絵を暗くして出す。読めなければ自分の絵を緑か赤で塗る
+        private static (UnityEngine.Sprite Sprite, UnityEngine.Color Color)? VoteMark(string borrowed, string icon, UnityEngine.Color color)
+        {
+            var sprite = Icons.FromBeatSaverVoting(borrowed);
+            return sprite != null ? (sprite, BorrowedVoteTint) : Mark(icon, color);
         }
 
         // 取っている間の帯の不透明度（推測で決めた値）

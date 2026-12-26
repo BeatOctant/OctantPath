@@ -8,7 +8,8 @@ using OctantPath.Core.Signals;
 namespace OctantPath.Core.Stats
 {
     // 振り返りの数。signals.jsonl の play のうち、数え始め（state.json の statsSince）以降のものだけから作る。
-    // 回数は Play を押して終わった回数（clear・fail・quit・restart）。日付はこの PC の暦の日で数える。
+    // 回数は Play を押して終わった回数（clear・fail・quit・restart）。練習モードの回（practice_play）も回数と遊んだ日に数え、
+    // クリア・精度・実力の推移には数えない（途中から始めた練習のクリアは通しのクリアと違う）。日付はこの PC の暦の日で数える。
     // 表示だけに使い、推薦の並べ替えには使わない（憲法の原則 6）
     public sealed class PlayStats
     {
@@ -44,7 +45,7 @@ namespace OctantPath.Core.Stats
             fromLevel = fromLevel ?? new Dictionary<string, MapperRecord>();
             var stats = new PlayStats(since, toLocal(nowUtc).Date);
             var plays = (events ?? Enumerable.Empty<SignalEvent>())
-                .Where(e => e.Type == SignalTypes.Play && e.At >= since && e.Result != null)
+                .Where(e => (e.Type == SignalTypes.Play || e.Type == SignalTypes.PracticePlay) && e.At >= since && e.Result != null)
                 .Select(e => new PlayRecord(e, toLocal(e.At)))
                 .Where(p => p.Hash != null)
                 .OrderBy(p => p.At)
@@ -152,9 +153,10 @@ namespace OctantPath.Core.Stats
             Characteristic = e.Characteristic;
             Difficulty = e.Difficulty;
             Result = e.Result;
-            Accuracy = e.Accuracy;
+            Accuracy = e.Type == SignalTypes.PracticePlay ? null : e.Accuracy;
             At = localAt;
             Modifiers = e.Modifiers;
+            Practice = e.Type == SignalTypes.PracticePlay;
         }
 
         public string Hash { get; }
@@ -166,7 +168,14 @@ namespace OctantPath.Core.Stats
         public DateTime At { get; }
         public Dictionary<string, JToken> Modifiers { get; }
 
-        public bool Cleared => Result == PlayResults.Clear;
+        // 練習モードの回
+        public bool Practice { get; }
+
+        // 通しで遊んでクリアした回。練習のクリアは含めない
+        public bool Cleared => Result == PlayResults.Clear && !Practice;
+
+        // 修飾の付いた、練習でない回。修飾の記録がない回は分からないので含めない
+        public bool Modified => !Practice && Modifiers != null && !Plain;
 
         // 修飾が何もない回。修飾の記録がない回は分からないので含めない
         public bool Plain
@@ -251,6 +260,9 @@ namespace OctantPath.Core.Stats
 
         public int PlayCount => Plays.Count;
         public int Clears => Plays.Count(p => p.Cleared);
+        // 回数の内訳
+        public int ModifiedCount => Plays.Count(p => p.Modified);
+        public int PracticeCount => Plays.Count(p => p.Practice);
         public int Days => PlayedDays.Count;
         public DateTime Met => Plays[0].At;
         public DateTime Last => Plays[Plays.Count - 1].At;
@@ -271,6 +283,8 @@ namespace OctantPath.Core.Stats
             Songs = songs;
             var plays = songs.SelectMany(s => s.Plays).ToList();
             PlayCount = plays.Count;
+            PracticeCount = plays.Count(p => p.Practice);
+            ModifiedCount = plays.Count(p => p.Modified);
             Met = plays.Min(p => p.At);
             Last = plays.Max(p => p.At);
             PlayedDays = new HashSet<DateTime>(plays.Select(p => p.At.Date));
@@ -281,6 +295,9 @@ namespace OctantPath.Core.Stats
         public string Name => Mapper.Name;
         public List<SongStats> Songs { get; }
         public int PlayCount { get; }
+        // 回数の内訳
+        public int PracticeCount { get; }
+        public int ModifiedCount { get; }
         public int Days => PlayedDays.Count;
         public DateTime Met { get; }
         public DateTime Last { get; }

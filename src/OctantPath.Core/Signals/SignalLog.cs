@@ -172,7 +172,9 @@ namespace OctantPath.Core.Signals
         // 止まったりしたあと、もう一度取り込むときに、もう入っている譜面を飛ばす（数が二重にならないように）
         public HashSet<string> ImportedCharts() => new HashSet<string>(_events.Where(e => e.Type == SignalTypes.ImportedPlay).Select(ChartKey));
 
-        public static string ChartKey(SignalEvent e) => $"{MapHash.Normalize(e.Hash)}|{e.Characteristic}|{e.Difficulty}";
+        public static string ChartKey(SignalEvent e) => ChartKey(e.Hash, e.Characteristic, e.Difficulty);
+
+        public static string ChartKey(string hash, string characteristic, string difficulty) => $"{MapHash.Normalize(hash)}|{characteristic}|{difficulty}";
 
         // 最後に送ったお気に入りの状態（hash ごとに、最後の like / like_removed）
         public HashSet<string> Liked()
